@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Optional
+
+import docx
+import openpyxl
+import pymupdf
+
+from samd_verifier.models import DocumentPage, FMEARow, ParsedDocument
+
+
+FMEA_COLUMN_PATTERNS: dict[str, list[str]] = {
+    "hazard_id": [r"\bhazard[\s_-]?id\b", r"^id$", r"\brisk[\s_-]?#", r"\bfmea[\s_-]?id\b", r"^no\.?$"],
+    "hazard": [r"failure[\s_-]?mode", r"hazard", r"use[\s_-]?error", r"risk[\s_-]?event"],
+    "harm": [r"harm", r"clinical[\s_-]?effect", r"consequence", r"injury", r"effect"],
+    "initial_severity": [r"initial[\s_-]?sev", r"^severity$", r"^sev$", r"^s$"],
+    "initial_probability": [r"occurrence", r"\bp1\b", r"\bp2\b", r"prob", r"likelihood"],
+    "mitigation": [r"mitigat", r"risk[\s_-]?control", r"control[\s_-]?measure", r"protective"],
+    "verification_ref": [r"verif", r"test[\s_-]?(id|report|method|protocol)", r"evidence"],
+    "residual_risk": [r"residual", r"post[\s_-]?mitigation", r"acceptability", r"final[\s_-]?risk"],
+}
+
+
+def normalize_residual_acceptability(raw: str) -> str:
+    """Safely normalize ISO 14971 residual risk acceptability.
+
+    Crucially checks negative prefixes ('unacceptable', 'not acceptable', 'intolerable')
+    BEFORE checking 'acceptable' to prevent substring risk inversion!
+    """
+    low = (raw or "").strip().lower()
+    if not low:
+        return "Unspecified"
+    if any(tok in low for tok in ["unaccept", "not accept", "intolerable", "reject", "fail", "high"]):
+        return "Unacceptable"
+    if any(tok in low for tok in ["accept", "broadly", "tolerable", "low", "alarp", "afap"]):
+        return "Acceptable"
+    return "Unspecified"
+
+
+def parse_fmea_spreadsheet(filename: str, raw_bytes: bytes) -> list[FMEARow]:
+    """Parse real Excel (.xlsx) or CSV/TSV FMEA risk tables with merged-cell fill & safe normalization.
+
+    Never fabricates passing mitigations or acceptable residual risk defaults for blank cells.
+    """
+    ext = Path(filename).suffix.lower()
+    rows_grid: list[list[str]] = []
+
+    if ext == ".xlsx":
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+        # Pick the sheet most likely to contain risk/FMEA data
+        chosen_sheet = wb.sheetnames[0]
+        best_score = -1
+        for name in wb.sheetnames:
+            low = name.lower()
+            score = sum(
+                w for kw, w in [("fmea", 5), ("risk", 4), ("hazard", 3), ("analysis", 2)] if kw in low
+            )
+            if score > best_score:
+                best_score = score
+                chosen_sheet = name
+        ws = wb[chosen_sheet]
+
+        # Build merged-cell lookup so multi-row merged hazards are properly propagated downward
+        merged_values: dict[tuple[int, int], Any] = {}
+        for mr in ws.merged_cells.ranges:
+            top_left_val = ws.cell(mr.min_row, mr.min_col).value
+            for r in range(mr.min_row, mr.max_row + 1):
+                for c in range(mr.min_col, mr.max_col + 1):
+                    merged_values[(r, c)] = top_left_val
+
+        for r_idx in range(1, ws.max_row + 1):
+            row_vals: list[str] = []
+            for c_idx in range(1, ws.max_column + 1):
+                val = merged_values.get((r_idx, c_idx), ws.cell(r_idx, c_idx).value)
+                row_vals.append(str(val).strip() if val is not None else "")
+            if any(row_vals):
+                rows_grid.append(row_vals)
+    else:
+        text = raw_bytes.decode("utf-8", errors="replace").strip()
+        if not text:
+            return []
+        delimiter = "\t" if "\t" in text.splitlines()[0] else ","
+        reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+        rows_grid = [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
+
+    if len(rows_grid) < 2:
+        return []
+
+    # Detect header row within first 8 rows
+    header_idx = 0
+    best_col_map: dict[str, int] = {}
+    for idx in range(min(8, len(rows_grid))):
+        col_map: dict[str, int] = {}
+        for c_idx, cell in enumerate(rows_grid[idx]):
+            low = cell.lower()
+            for field, patterns in FMEA_COLUMN_PATTERNS.items():
+                if field not in col_map and any(re.search(p, low) for p in patterns):
+                    col_map[field] = c_idx
+        if len(col_map) > len(best_col_map):
+            best_col_map = col_map
+            header_idx = idx
+
+    if "hazard" not in best_col_map and "hazard_id" not in best_col_map:
+        return []
+
+    def cell_at(row: list[str], field: str) -> str:
+        idx = best_col_map.get(field)
+        if idx is None or idx >= len(row):
+            return ""
+        return row[idx].strip()
+
+    fmea_rows: list[FMEARow] = []
+    for offset, row in enumerate(rows_grid[header_idx + 1 :], start=header_idx + 2):
+        hazard = cell_at(row, "hazard")
+        hid = cell_at(row, "hazard_id") or f"ROW-{offset}"
+        if not hazard and not cell_at(row, "harm"):
+            continue
+        raw_res = cell_at(row, "residual_risk")
+        fmea_rows.append(
+            FMEARow(
+                row_number=offset,
+                hazard_id=hid,
+                hazard=hazard,
+                harm=cell_at(row, "harm"),
+                initial_severity=cell_at(row, "initial_severity"),
+                initial_probability=cell_at(row, "initial_probability"),
+                mitigation=cell_at(row, "mitigation"),
+                verification_ref=cell_at(row, "verification_ref"),
+                residual_risk=raw_res,
+                residual_acceptability=normalize_residual_acceptability(raw_res),
+            )
+        )
+    return fmea_rows
+
+
+def parse_document_bytes(filename: str, raw_bytes: bytes) -> ParsedDocument:
+    """Parse PDF, DOCX, XLSX, CSV, Markdown, text, or dependency manifest into page-numbered text."""
+    ext = Path(filename).suffix.lower()
+    lower_name = Path(filename).name.lower()
+    pages: list[DocumentPage] = []
+    scanned_pages: list[int] = []
+
+    if ext == ".pdf":
+        doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        for idx, page in enumerate(doc, start=1):
+            text = page.get_text("text").strip()
+            is_scanned = len(text) < 40
+            if is_scanned:
+                scanned_pages.append(idx)
+            pages.append(
+                DocumentPage(
+                    source_file=filename,
+                    page_number=idx,
+                    text=text,
+                    char_count=len(text),
+                    is_scanned_warning=is_scanned,
+                )
+            )
+        doc.close()
+        file_type = "pdf"
+
+    elif ext == ".docx":
+        d = docx.Document(io.BytesIO(raw_bytes))
+        blocks: list[str] = []
+        for p in d.paragraphs:
+            if p.text.strip():
+                blocks.append(p.text.strip())
+        for table in d.tables:
+            for row in table.rows:
+                cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                if any(cells):
+                    blocks.append(" | ".join(cells))
+        full_text = "\n".join(blocks)
+        # Split long Word docs into logical ~3,500-char pages so quotes remain cleanly located
+        chunk_size = 3500
+        if not full_text:
+            pages.append(DocumentPage(source_file=filename, page_number=1, text="", char_count=0))
+        else:
+            for i in range(0, len(full_text), chunk_size):
+                chunk = full_text[i : i + chunk_size]
+                pages.append(
+                    DocumentPage(
+                        source_file=filename,
+                        page_number=(i // chunk_size) + 1,
+                        text=chunk,
+                        char_count=len(chunk),
+                    )
+                )
+        file_type = "docx"
+
+    elif ext == ".xlsx":
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+        for s_idx, sname in enumerate(wb.sheetnames, start=1):
+            ws = wb[sname]
+            lines = [f"[Sheet: {sname}]"]
+            for row in ws.iter_rows(values_only=True):
+                vals = [str(c).strip() if c is not None else "" for c in row]
+                if any(vals):
+                    lines.append(" | ".join(vals))
+            sheet_text = "\n".join(lines)
+            pages.append(
+                DocumentPage(
+                    source_file=filename,
+                    page_number=s_idx,
+                    text=sheet_text,
+                    char_count=len(sheet_text),
+                )
+            )
+        file_type = "xlsx"
+
+    elif lower_name in {"requirements.txt", "package.json", "package.resolved", "pyproject.toml"}:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        pages.append(DocumentPage(source_file=filename, page_number=1, text=text, char_count=len(text)))
+        file_type = "dependency"
+
+    elif ext in {".csv", ".tsv"}:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        pages.append(DocumentPage(source_file=filename, page_number=1, text=text, char_count=len(text)))
+        file_type = "csv"
+
+    elif ext in {".md", ".markdown"}:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        pages.append(DocumentPage(source_file=filename, page_number=1, text=text, char_count=len(text)))
+        file_type = "markdown"
+
+    else:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        pages.append(DocumentPage(source_file=filename, page_number=1, text=text, char_count=len(text)))
+        file_type = "text"
+
+    total_chars = sum(p.char_count for p in pages)
+    return ParsedDocument(
+        filename=filename,
+        file_type=file_type,
+        page_count=len(pages),
+        total_chars=total_chars,
+        scanned_pages=scanned_pages,
+        pages=pages,
+    )
+
+
+def load_dossier_from_directory(folder: Path) -> tuple[list[ParsedDocument], dict[str, bytes]]:
+    """Ingest all supported files from a directory in deterministic sorted order."""
+    supported = {".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".md", ".txt", ".json", ".toml", ".resolved"}
+    docs: list[ParsedDocument] = []
+    raw_map: dict[str, bytes] = {}
+    for path in sorted(Path(folder).iterdir()):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if path.suffix.lower() not in supported:
+            continue
+        raw = path.read_bytes()
+        raw_map[path.name] = raw
+        docs.append(parse_document_bytes(path.name, raw))
+    return docs, raw_map
+
+
+class DossierIndex:
+    """In-memory SQLite FTS5 page-level search index over a parsed dossier (0 API cost, <5ms)."""
+
+    def __init__(self, documents: list[ParsedDocument]) -> None:
+        self.documents = documents
+        self._page_map: dict[tuple[str, int], DocumentPage] = {}
+        self._conn = sqlite3.connect(":memory:")
+        self._conn.row_factory = sqlite3.Row
+        self._conn.executescript(
+            """
+            CREATE TABLE pages (
+                source_file TEXT NOT NULL,
+                page_number INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                PRIMARY KEY (source_file, page_number)
+            );
+            CREATE VIRTUAL TABLE pages_fts USING fts5(
+                source_file,
+                page_number UNINDEXED,
+                text,
+                tokenize = 'porter unicode61'
+            );
+            """
+        )
+        rows: list[tuple[str, int, str]] = []
+        for doc in documents:
+            for page in doc.pages:
+                self._page_map[(page.source_file, page.page_number)] = page
+                if page.text.strip():
+                    rows.append((page.source_file, page.page_number, page.text))
+        self._conn.executemany(
+            "INSERT OR REPLACE INTO pages (source_file, page_number, text) VALUES (?, ?, ?)", rows
+        )
+        self._conn.executemany(
+            "INSERT INTO pages_fts (source_file, page_number, text) VALUES (?, ?, ?)", rows
+        )
+
+    def get_page(self, source_file: str, page_number: int) -> Optional[DocumentPage]:
+        return self._page_map.get((source_file, page_number))
+
+    def search_pages(self, query: str, limit: int = 5, max_per_file: int = 2) -> list[DocumentPage]:
+        """BM25 search with per-file diversity cap so one giant PDF doesn't crowd out other binders."""
+        tokens = re.findall(r"[A-Za-z0-9]{2,}", query)
+        if not tokens:
+            return []
+        fts_query = " OR ".join(f'"{t}"' for t in tokens[:18])
+        rows = self._conn.execute(
+            """
+            SELECT p.source_file, p.page_number, p.text, bm25(pages_fts) AS rank
+            FROM pages_fts
+            JOIN pages p ON p.source_file = pages_fts.source_file AND p.page_number = pages_fts.page_number
+            WHERE pages_fts MATCH ?
+            ORDER BY rank
+            LIMIT ?
+            """,
+            (fts_query, limit * 4),
+        ).fetchall()
+
+        selected: list[DocumentPage] = []
+        per_file_count: dict[str, int] = {}
+        for r in rows:
+            sf = r["source_file"]
+            if per_file_count.get(sf, 0) >= max_per_file:
+                continue
+            page = self._page_map.get((sf, int(r["page_number"])))
+            if page:
+                selected.append(page)
+                per_file_count[sf] = per_file_count.get(sf, 0) + 1
+            if len(selected) >= limit:
+                break
+        return selected
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[str]:
+    """Extract third-party software package names (SOUP candidates) from common manifests."""
+    lower = filename.lower()
+    text = raw_bytes.decode("utf-8", errors="replace")
+    pkgs: list[str] = []
+
+    if lower == "requirements.txt":
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or line.startswith("-"):
+                continue
+            pkg = re.split(r"[=<>!~;\[\s]", line)[0].strip()
+            if pkg:
+                pkgs.append(pkg)
+    elif lower == "package.json":
+        try:
+            data = json.loads(text)
+            for key in ("dependencies", "peerDependencies"):
+                deps = data.get(key, {})
+                if isinstance(deps, dict):
+                    pkgs.extend(deps.keys())
+        except json.JSONDecodeError:
+            pass
+    elif lower == "package.resolved":
+        try:
+            data = json.loads(text)
+            pins = data.get("pins") or data.get("object", {}).get("pins", [])
+            for pin in pins:
+                name = pin.get("identity") or pin.get("package")
+                if name:
+                    pkgs.append(str(name))
+        except json.JSONDecodeError:
+            pass
+
+    return sorted(set(pkgs), key=str.lower)
