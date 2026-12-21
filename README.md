@@ -1,148 +1,144 @@
 # SaMD EU MDR Verifier
 
-**An automated pre-audit workbench and MCP server that checks Software as a Medical Device (SaMD) technical documentation against European medical device law (EU MDR 2017/745 & EU AI Act 2024/1689) — with programmatic quote and citation verification.**
+**A simple, reliable pre-audit tool that checks Software as a Medical Device (SaMD) technical files against European medical device law (EU MDR 2017/745 & EU AI Act 2024/1689) — and verifies every AI quote and legal citation in code so nothing slips through hallucinated.**
 
-Built as a focused Biomedical Engineering / Regulatory Affairs + AI portfolio project, tested on a **real, publicly released FDA-cleared SaMD submission** ([Tidepool Loop, 510(k) K203689](https://www.tidepool.org/documents) — 10 PDFs, 118 pages).
-
----
-
-## 1. What Problem Does This Solve?
-
-Before medical software (such as an automated insulin dosing app or an AI ECG triage tool) can earn **CE Marking** in Europe, its manufacturer must maintain an **EU MDR Annex II Technical File** proving safety, performance, cybersecurity, usability, and clinical evidence.
-
-In real RA teams, three bottlenecks consume weeks per release:
-1. **Manual cross-checking across messy files:** Auditing multi-column PDFs, Word specs, Excel ISO 14971 risk tables (FMEAs), and dependency lists (`requirements.txt`) for missing controls or broken traceability.
-2. **US-to-EU regulatory migration gaps:** A device already cleared by the **US FDA** still lacks critical EU-only requirements — such as **EU MDR Annex VIII Rule 11** classification (MDCG 2019-11), **As Far As Possible (AFAP)** risk reduction (GSPR 2 vs. FDA ALARP), **Basic UDI-DI / EUDAMED**, **PRRC** (Art. 15), and **Annex III PMS / PSUR / PMCF**.
-3. **Why plain ChatGPT is unsafe for Regulatory Affairs:** Generic chatbots hallucinate article numbers, paraphrase source quotes inaccurately, skip deterministic structural checks (like undocumented open-source libraries), and offer no proof of where a claim came from.
-
-**How this tool solves it:** Run **100% deterministic Python checks first** (for things that should never rely on an LLM), run **evidence-anchored AI gap analysis second** grounded in an embedded SQLite statutory database, and **programmatically verify every quote and legal citation** before showing it to a human reviewer.
+Tested on a **real, publicly released FDA-cleared medical device submission**: [Tidepool Loop (510(k) K203689)](https://www.tidepool.org/documents) — 10 authentic PDFs, 118 pages.
 
 ---
 
-## 2. See It in Action
+## What It Actually Caught on a Real Medical Device
 
-### EU MDR SaMD Readiness Matrix (Real Tidepool Loop — 10 PDFs, 118 Pages)
-One-click switching between the bundled real **Tidepool Loop (FDA K203689)** dossier, the **CardioTriage FMEA & SOUP Validation** fixture, or your own uploaded PDF/DOCX/XLSX files — with native **Word (`.docx`)** and **Excel (`.xlsx`)** exports.
+When run on Tidepool Loop's 118-page US FDA submission (with zero synthetic "hints" added to the files), the verifier immediately surfaced real US-to-EU CE Marking gaps:
+- **Missing EU Classification Rationale (`SAMD-02`):** Flagged that only US FDA Class II (`21 CFR 862.1356`) is documented — zero EU MDR Annex VIII Rule 11 / MDCG 2019-11 analysis (critical for an automated insulin dosing app).
+- **Clinical Equivalence Trap (`SAMD-11`):** Spotted that the 483 person-year observational study (`NCT03838900`) evaluated **DIY Loop**, not the commercial Tidepool Loop 1.0, requiring formal EU MDR equivalence justification.
+- **Wireless Testing Gap (`SAMD-06`):** Cross-referenced the 510(k) summary against `10_Wireless_Test_Strategy.pdf` (p. 3), where system-level bench/RF coexistence testing is explicitly listed as `"None planned"`.
+- **Caught an LLM Hallucination Automatically:** On `SAMD-04`, the LLM conflated EN ISO 14971 Annex ZA into `"EU MDR Annex ZA"` (the MDR has Annexes I–XVII, no Annex ZA) — and our programmatic SQLite citation checker caught and flagged it immediately.
 
-![EU MDR Gap Matrix Overview](docs/screenshots/01_overview_gap_matrix.png)
+---
 
-### Split-Screen Finding & Highlighted Source Evidence
-Auditors never trust an AI summary without verifying the original page. Clicking any requirement displays EU MDR gaps, recommended actions, and verified citation chips on the left — and scrolls the **exact reflowed PDF page to the yellow-highlighted verbatim quote** on the right.
+## 1. The Problem & Why Regular ChatGPT Isn't Enough
 
-![Split-Screen Finding and Highlighted Source Evidence](docs/screenshots/02_split_screen_evidence.png)
+Before medical software can be sold in Europe (**CE Marking**), Regulatory Affairs (RA) engineers must check hundreds of pages of PDFs, Word specs, Excel risk tables (FMEAs), and open-source dependency lists against EU MDR 2017/745.
+
+Generic AI chatbots fail at this job because they:
+- Invent legal article numbers or mix up US FDA and EU MDR rules.
+- Paraphrase quotes without showing the exact page so a human auditor can verify them.
+- Miss deterministic structural defects (like an `"Unacceptable"` Excel FMEA row or undocumented third-party software libraries).
+
+**This project keeps it simple:** Pure Python handles every deterministic check first (`$0.00`), an evidence-anchored LLM evaluates the 12 core EU MDR SaMD requirements grounded in a local SQLite law database, and Python programmatically verifies every returned quote and statutory citation.
+
+---
+
+## 2. Screenshots
+
+### EU MDR Readiness Matrix (Real Tidepool Loop — 10 PDFs, 118 Pages)
+Switch between the real Tidepool Loop dossier, the bundled FMEA/SOUP test fixture, or your own uploaded files — and export genuine **Word (`.docx`)** and **Excel (`.xlsx`)** reports in one click.
+
+![EU MDR Readiness Matrix](docs/screenshots/01_overview_gap_matrix.png)
+
+### Split-Screen Finding & Highlighted Source Proof
+Clicking any requirement scrolls directly to the assessment, EU MDR gaps, and verified statutory citations on the left — paired with the **exact PDF page and yellow-highlighted verbatim quote** on the right.
+
+![Split-Screen Evidence Viewer](docs/screenshots/02_split_screen_evidence.png)
 
 ### Zero-LLM Deterministic Checks & Parsed FMEA Integrity ($0.00)
-Pure Python checks immediately catch missing Annex II/III pillars, EU MDR blockers, ISO 14971 `"Unacceptable"` residual risks, blank mitigations/verification refs, undocumented third-party packages (SOUP), and orphaned `HAZ-*`/`SRS-*`/`TEST-*` IDs.
+Pure Python checks immediately catch missing EU MDR pillars, ISO 14971 `"Unacceptable"` residual risks, blank mitigations/verification refs, undocumented open-source libraries (SOUP), and orphaned `HAZ-*` / `SRS-*` / `TEST-*` IDs.
 
 ![Zero-LLM Deterministic Checks](docs/screenshots/03_deterministic_checks.png)
-
-### Embedded EU MDR, EU AI Act, MDCG & Standards Explorer
-Instant SQLite FTS5 full-text search across **626 statutory and checklist nodes** and **1,294 verified cross-reference edges**.
-
-![Statutory and Standards Explorer](docs/screenshots/04_statutory_explorer.png)
 
 ---
 
 ## 3. How It Works (3 Simple Steps)
 
 ```
-SaMD Dossier Folder (PDFs, Word .docx, Excel FMEA .xlsx, requirements.txt)
+Your SaMD Folder (PDFs, Word .docx, Excel FMEA .xlsx, requirements.txt)
                                  │
           ┌──────────────────────┴──────────────────────┐
           ▼                                             ▼
-Step 1: Deterministic Checks ($0)         Step 2: Evidence-Anchored AI
-Pure Python — 100% reproducible           Grounded in local SQLite DB (626 nodes)
-• Table-aware PDF parsing (PyMuPDF)       • Public EU MDR (123 Art., 86 GSPR, 22 Rules)
-• Word tables & Excel FMEA parser         • Public EU AI Act (113 Articles)
-• Flags Unacceptable risks & blanks       • 6 Official SaMD MDCG PDFs (191 pages)
-• Diffs requirements.txt vs SOUP docs     • 6 Original ISO/IEC SaMD Checklists
-• Checks HAZ- / SRS- / TEST- ID trace     • Verifies every quote & legal citation
+1. Deterministic Checks ($0)              2. Evidence-Anchored AI
+Pure Python — 100% reproducible           Grounded in 1 SQLite DB (626 nodes)
+• Table-aware PDF & Word parser           • Public EU MDR + EU AI Act + 6 MDCGs
+• Excel ISO 14971 FMEA risk validator     • Original ISO/IEC SaMD checklists
+• SOUP manifest diff (requirements.txt)   • Evaluates 12 core SaMD requirements
+• Cross-document ID traceability          • Programmatically verifies every quote
           └──────────────────────┬──────────────────────┘
                                  ▼
-Step 3: Review & Export (3 Clean Interfaces)
-• 1-Page Web Workbench (`samd-verifier ui`)  → Bespoke FastAPI + clean HTML/JS UI
-• CLI (`samd-verifier`)                      → Native Word (.docx) & Excel (.xlsx)
-• MCP Server (`samd-verifier-mcp`)           → Plug into Claude Desktop / Cursor ($0)
+3. Review & Export (3 Ways to Run It)
+• Web Workbench (`samd-verifier ui`)   → Clean 1-page FastAPI UI
+• CLI (`samd-verifier`)                → Native .docx & .xlsx reports
+• MCP Server (`samd-verifier-mcp`)     → Local tools for Claude Desktop / Cursor
 ```
 
-### Key Engineering Decisions
-- **One ~4 MB SQLite database** instead of Neo4j + Qdrant + 100 MB JSON caches: stores statutory text, FTS5 BM25 search, and directed cross-reference edges (`REFERENCES`, `INTERPRETS`, `SUPPORTS_PRESUMPTION`) in one embedded file.
-- **100% legally clean corpus:** Contains only public EUR-Lex EU legislation (MDR 2017/745, EU AI Act 2024/1689) and official EC MDCG PDFs. Copyrighted ISO/IEC standards (ISO 14971, IEC 62304, IEC 62366-1, ISO 13485) are represented as **original, non-verbatim clause-level objective-evidence checklists** rather than redistributed PDFs.
-- **Table-aware PDF extraction:** Detects bordered tables via PyMuPDF geometry (`strategy="lines_strict"`) into structured Markdown tables (preserving multi-column risk matrices like Tidepool's Use-Related Risk Analysis) while cleanly reflowing prose paragraphs.
-- **Zero silent fallbacks:** If `OPENAI_API_KEY` is missing or invalid, the tool raises a clear error rather than fabricating mock compliance results.
+**Deliberately simple design choices:**
+- **1 tiny SQLite database (~4 MB)** instead of Neo4j + Qdrant + heavy vector infrastructure.
+- **100% legally clean data:** Only public EUR-Lex legislation (EU MDR, EU AI Act) and official EC MDCG PDFs. Copyrighted ISO/IEC standards (ISO 14971, IEC 62304, IEC 62366-1, ISO 13485) are represented as original, non-verbatim clause checklists.
+- **Zero silent mocks:** Missing or invalid API keys raise a real error rather than returning fake passing compliance reports.
 
 ---
 
 ## 4. How We Validate & Test It
 
-### Layer A — Automated Unit & Safety Regression Tests (`pytest`)
-Run `uv run pytest -v` (**10 automated tests**, runs offline at `$0.00`):
+Validation works at **three layers** — no fake benchmarks, no hardcoded test traps:
 
-| Test | What It Validates |
-|---|---|
-| `test_regulatory_db_has_eu_mdr_and_mdcg_without_dangling_edges` | Verifies 123 MDR Articles, 86 GSPRs, 22 Rules, 113 AI Act Articles, MDCGs, and 6 ISO/IEC checklists in SQLite, and rejects fake citations (`Article 999`). |
-| `test_fmea_unacceptable_regression_and_merged_cells` | Safety regression test proving `"Unacceptable"` residual risks are **never** inverted to `"Acceptable"`, blank mitigations are never auto-filled, and merged Excel cells parse cleanly. |
-| `test_docx_table_and_paragraph_parsing` | Ensures Word `.docx` parser extracts both prose and structured requirement tables. |
-| `test_soup_dependency_diff_detects_undocumented_packages` | Catches third-party packages in `requirements.txt` missing from architecture/SOUP docs. |
-| `test_programmatic_quote_verification` | Confirms verbatim quotes pass (`1.0` match) while fabricated/paraphrased quotes are rejected. |
-| `test_real_tidepool_dossier_ingestion_and_deterministic_checks` | End-to-end check on all 10 real Tidepool Loop PDFs (118 pages). |
-| `test_table_aware_pdf_extraction_and_mini_fmea_fixture` | Confirms multi-column PDF table extraction on Tidepool's URRA (`TL.064`) and validates all deterministic FMEA/SOUP blockers on the bundled CardioTriage fixture. |
-| `test_real_docx_and_xlsx_exports` | Verifies genuine Office Open XML (`PK`) Word and Excel exports. |
-| `test_mcp_tools_work_offline_without_api_key` | Confirms all 6 local MCP tools execute cleanly offline. |
-| `test_fastapi_web_endpoints_and_exports` | End-to-end FastAPI test covering HTML UI, state API, preset switching, statutory search, and `.docx`/`.xlsx` downloads. |
+1. **Automated Unit & Safety Tests (`uv run pytest -v` — 10 tests, `$0.00` offline):**
+   - Verifies SQLite statutory ingestion (123 MDR Articles, 86 GSPRs, 22 Rules, 113 EU AI Act Articles, 191 MDCG pages, 6 ISO/IEC checklists) and rejects fake citations (`Article 999`).
+   - Safety regression tests proving `"Unacceptable"` Excel FMEA risks are **never** flipped to `"Acceptable"` and blank controls are never auto-filled.
+   - Verifies multi-column PDF table extraction, Word tables, SOUP diffing, programmatic quote rejection, native `.docx`/`.xlsx` exports, offline MCP tools, and FastAPI endpoints.
+2. **Runtime Grounding Guardrails (on every AI run):**
+   - Python checks every LLM quote against the actual `(source_file, page_number)` text and checks every cited regulation against SQLite.
+3. **Real-World Live Metrics (Tidepool Loop — 10 PDFs, 118 pages):**
+   - **Deterministic Blockers ($0):** `5` high-severity EU MDR migration gaps caught instantly.
+   - **AI Classification:** `1 Missing` (`SAMD-02` Rule 11), `11 Partial Gap`.
+   - **Quotes Verified in PDF:** **`34 / 34` (100%)**.
+   - **Citations Verified in SQLite:** **`47 / 50` (94%)** *(2 real EU laws outside our local DB + 1 real LLM conflation `"EU MDR Annex ZA"` caught by the guardrail)*.
+   - **Cost:** `52,574` tokens (~`$0.014` at `gpt-4o-mini` rates).
 
-### Layer B — Live Real-World Run on Tidepool Loop (10 PDFs, 118 Pages)
-Tested on the real FDA K203689 PDFs (262,848 chars after table-aware extraction) with zero synthetic "audit trap" hints:
+<details>
+<summary>View all 10 automated pytest test cases</summary>
 
-| Measured Metric | Live Result |
-|---|---|
-| **Deterministic EU MDR Gaps Caught ($0.00)** | **5 high-severity blockers** (Rule 11, Annex II §4 GSPR checklist, Basic UDI-DI/EUDAMED, PRRC Art. 15, AFAP policy) |
-| **AI Requirement Classification** | **1 `MISSING`** (`SAMD-02` EU MDR Rule 11 rationale), **11 `PARTIAL_GAP`** (strong FDA substance + concrete EU MDR gaps) |
-| **Programmatic Quote Verification** | **34 / 34 (100%)** verbatim quotes verified in exact `(file, page)` PDF text |
-| **Programmatic Statutory Citation Verification** | **47 / 50 (94%)** verified in SQLite DB *(the 3 unverified citations were real EU laws outside our local DB — e.g. eIFU Reg. 2021/2226 and MDCG 2020-5 — which the guardrail honestly surfaced)* |
-| **Total Tokens** | **52,574 tokens** (~`$0.014` at `gpt-4o-mini` rates) |
+- `test_regulatory_db_has_eu_mdr_and_mdcg_without_dangling_edges` — SQLite schema, EU MDR/AI Act/MDCG/ISO checklists, fake citation rejection
+- `test_fmea_unacceptable_regression_and_merged_cells` — ISO 14971 `"Unacceptable"` safety regression + merged cells + blank control detection
+- `test_docx_table_and_paragraph_parsing` — Word `.docx` prose + table extraction
+- `test_soup_dependency_diff_detects_undocumented_packages` — `requirements.txt` vs. documented SOUP diff
+- `test_programmatic_quote_verification` — Exact quote acceptance & hallucinated quote rejection
+- `test_real_tidepool_dossier_ingestion_and_deterministic_checks` — Full 10-PDF / 118-page Tidepool ingestion & deterministic audit
+- `test_table_aware_pdf_extraction_and_mini_fmea_fixture` — Tidepool URRA multi-column Markdown table extraction + CardioTriage FMEA/SOUP fixture
+- `test_real_docx_and_xlsx_exports` — Native Office Open XML (`PK`) `.docx` & `.xlsx` verification
+- `test_mcp_tools_work_offline_without_api_key` — All 6 local MCP tools tested offline
+- `test_fastapi_web_endpoints_and_exports` — Full FastAPI UI, preset switching, statutory search & binary export tests
 
-### Honest Limitations
-- **Decision support only:** Cannot replace a qualified Person Responsible for Regulatory Compliance (PRRC, EU MDR Art. 15) or a Notified Body assessment.
-- **Scanned PDFs:** Low-text/scanned pages are flagged as warnings rather than silently skipped, but OCR is not yet integrated.
-- **Retrieval ceiling:** FTS5 page retrieval inspects the top 4 pages per requirement (capped at 2 pages/file for diversity); exhaustive clause-by-clause audits of 500-page dossiers should pair this with full-document review.
+</details>
+
+**Honest limitations:** Decision support only (a qualified PRRC under EU MDR Art. 15 must always make final conformity decisions); low-text/scanned PDF pages are flagged as warnings rather than OCR'd; FTS5 retrieves the top 4 pages per requirement rather than reading 500-page binders exhaustively.
 
 ---
 
 ## 5. Quickstart (2 Minutes)
 
-### 1. Install
 ```bash
 git clone <your-repo-url>
 cd samd-mdr-verifier
 uv sync
-```
 
-### 2. Launch the 1-Page Web Workbench (Works Immediately at `$0.00` — No API Key Needed!)
-A cached snapshot of the real Tidepool Loop audit + the CardioTriage FMEA/SOUP validation fixture are bundled for instant offline exploration:
-```bash
+# 1. Launch the 1-page Web UI (works immediately at $0.00 using the bundled Tidepool cache!)
 uv run samd-verifier ui
 # Open http://127.0.0.1:8000
-```
 
-### 3. Run the Automated Tests (`$0.00`)
-```bash
+# 2. Run all 10 automated tests ($0.00)
 uv run pytest -v
-```
 
-### 4. Run Deterministic Checks via CLI (`$0.00`)
-```bash
+# 3. Run deterministic checks via CLI ($0.00)
 uv run samd-verifier check
 ```
 
-### 5. Run a Fresh Live AI Audit on Your Own Files
+To run a fresh live AI audit on your own SaMD folder (~`$0.01–$0.02` with `gpt-4o-mini`):
 ```bash
 cp .env.example .env
-# Add your OPENAI_API_KEY in .env (default: gpt-4o-mini, ~$0.01-$0.02 per dossier)
+# Add OPENAI_API_KEY in .env
 uv run samd-verifier audit ./path/to/your_samd_folder --out reports/
 ```
 
-### 6. Plug Into Claude Desktop or Cursor as a Local MCP Server (`$0.00` OpenAI Cost)
+### Use as a Local MCP Server in Claude Desktop or Cursor (`$0.00` OpenAI Cost)
 ```json
 {
   "mcpServers": {
@@ -153,7 +149,7 @@ uv run samd-verifier audit ./path/to/your_samd_folder --out reports/
   }
 }
 ```
-**Exposed MCP Tools:** `search_eu_mdr` · `get_statutory_clause` · `verify_regulatory_citation` · `run_dossier_deterministic_checks` · `search_dossier_pages` · `verify_dossier_quote`
+**Tools:** `search_eu_mdr` · `get_statutory_clause` · `verify_regulatory_citation` · `run_dossier_deterministic_checks` · `search_dossier_pages` · `verify_dossier_quote`
 
 ---
 
