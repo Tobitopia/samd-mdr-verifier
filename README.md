@@ -93,12 +93,18 @@ Validation works at **three layers** — no fake benchmarks, no hardcoded test t
    - Verifies multi-column PDF table extraction, Word tables, SOUP diffing, programmatic quote rejection, native `.docx`/`.xlsx` exports, offline MCP tools, and FastAPI endpoints.
 2. **Runtime Grounding Guardrails (on every AI run):**
    - Python checks every LLM quote against the actual `(source_file, page_number)` text and checks every cited regulation against SQLite.
-3. **Real-World Live Metrics (Tidepool Loop — 10 PDFs, 118 pages):**
-   - **Deterministic Blockers ($0):** `5` high-severity EU MDR migration gaps caught instantly.
-   - **AI Classification:** `1 Missing` (`SAMD-02` Rule 11), `11 Partial Gap`.
-   - **Quotes Verified in PDF:** **`34 / 34` (100%)**.
-   - **Citations Verified in SQLite:** **`47 / 50` (94%)** *(2 real EU laws outside our local DB + 1 real LLM conflation `"EU MDR Annex ZA"` caught by the guardrail)*.
-   - **Cost:** `52,574` tokens (~`$0.014` at `gpt-4o-mini` rates).
+3. **Real-World Model Comparison (Tidepool Loop — 10 PDFs, 118 pages):**
+   - **Deterministic Blockers ($0):** `5` high-severity EU MDR migration gaps caught instantly (plus `1` traceability notice).
+
+   | Metric | `gpt-6-luna` *(Bundled Cache)* | `gpt-4o-mini` *(Cheaper Baseline)* |
+   |---|---|---|
+   | **Verdicts (12 Reqs)** | `0 Covered` · `11 Partial Gap` · `1 Missing` | `3 Covered` · `8 Partial Gap` · `1 Missing` |
+   | **Quotes Verified in PDF** | **`34 / 34` (100%)** | `33 / 35` (94% — 2 wrong-page quotes caught) |
+   | **Citations Verified** | `47 / 50` (94% — caught `"EU MDR Annex ZA"`) | `28 / 28` (100%, shallower citations) |
+   | **Tokens / Est. Cost** | `52,574` tokens | `42,551` tokens (`$0.0080`) |
+   | **RA Audit Quality** | **Zero false passes** — caught `"None planned"` wireless testing (`SAMD-06`), DIY Loop equivalence (`SAMD-11`), & Rule 11 (`SAMD-02`) | **Too lenient (3 false passes)** — marked `SAMD-05`, `SAMD-06`, and `SAMD-08` `COVERED`, missing the `"None planned"` wireless gap |
+
+   *Takeaway:* Smaller models like `gpt-4o-mini` are great for quick `$0.008` sanity checks, but they over-approve partial US FDA evidence as EU MDR `COVERED`. Using a stronger reasoning model (`gpt-6-luna`) eliminated all 3 false passes while our programmatic guardrails verified quotes and citations on both models.
 
 <details>
 <summary>View all 10 automated pytest test cases</summary>
@@ -138,11 +144,11 @@ uv run pytest -v
 uv run samd-verifier check
 ```
 
-To run a fresh live AI audit on your own SaMD folder (~`$0.01–$0.02` with `gpt-4o-mini`):
+To run a fresh live AI audit on your own SaMD folder (uses `gpt-6-luna` from `.env.example`, or pass `--model gpt-4o-mini` for a `$0.008` quick run):
 ```bash
 cp .env.example .env
-# Add OPENAI_API_KEY in .env
-uv run samd-verifier audit ./path/to/your_samd_folder --out reports/
+# Add OPENAI_API_KEY in .env (and optionally adjust OPENAI_MODEL)
+uv run samd-verifier audit ./path/to/your_samd_folder --out-dir reports/
 ```
 
 ### Use as a Local MCP Server in Claude Desktop or Cursor (`$0.00` OpenAI Cost)

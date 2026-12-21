@@ -87,8 +87,13 @@ def run_audit(
         help="Folder containing SaMD technical documentation files.",
     ),
     name: Optional[str] = typer.Option(None, help="Display name for the audited device/dossier."),
-    out_dir: Path = typer.Option(Path("reports"), help="Output directory for JSON, DOCX, and XLSX reports."),
-    model: Optional[str] = typer.Option(None, help="OpenAI model override (default: gpt-4o-mini)."),
+    out_dir: Path = typer.Option(
+        Path("reports"),
+        "--out-dir",
+        "--out",
+        help="Output directory for JSON, DOCX, and XLSX reports.",
+    ),
+    model: Optional[str] = typer.Option(None, help="OpenAI model override (default from .env / config)."),
     save_as_sample_cache: bool = typer.Option(
         False, help="Also save the resulting JSON report as the cached sample dossier report for instant UI demos."
     ),
