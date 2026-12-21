@@ -224,7 +224,7 @@ def main() -> None:
         )
 
         # Export buttons right in the header row
-        exp_col1, exp_col2, exp_col3 = st.columns([1.2, 1.2, 4])
+        exp_col1, exp_col2, exp_col3 = st.columns([1.9, 1.9, 3.2])
         with exp_col1:
             st.download_button(
                 "📄 Download Word (.docx)",
