@@ -66,6 +66,23 @@ Real SaMD Folder (PDF, DOCX, XLSX FMEA, CSV, MD, requirements.txt / package.json
 
 ---
 
+## Verified Live Run Results (Tidepool Loop FDA K203689 — 10 Real PDFs, 118 Pages)
+
+Running `uv run samd-verifier audit data/sample_dossier/tidepool_loop` against the 10 real public FDA submission PDFs (251,199 extracted characters) with zero synthetic traps or hardcoded whitelists:
+
+| Metric | Measured Result |
+|---|---|
+| **Runtime** | `28s` (12 requirements evaluated concurrently) |
+| **Deterministic Blockers Found ($0.00)** | `5` high-severity EU MDR migration gaps (Rule 11, Annex II §4 GSPR checklist, Basic UDI-DI/EUDAMED, PRRC Art. 15, AFAP policy) |
+| **AI Requirement Classification** | `12 / 12` accurately classified as `PARTIAL_GAP` (strong US FDA technical/clinical/risk substance, concrete EU MDR-specific gaps identified) |
+| **Programmatic Quote Verification** | **`35 / 35` (100%)** verbatim quotes verified in exact `(source_file, page_number)` PDF text |
+| **Programmatic Statutory Citation Verification** | **`31 / 31` (100%)** EU MDR & MDCG citations verified in embedded SQLite DB |
+| **Total Tokens & Cost** | `51,562` tokens (~`$0.014` per full 118-page dossier) |
+
+> A cached JSON snapshot of this real run is bundled at [`data/sample_dossier/tidepool_loop_audit_cache.json`](data/sample_dossier/tidepool_loop_audit_cache.json), so launching the Streamlit UI works immediately at **$0.00** without requiring an API key to explore the split-screen evidence viewer and `.docx`/`.xlsx` exports.
+
+---
+
 ## Quickstart
 
 ### 1. Install

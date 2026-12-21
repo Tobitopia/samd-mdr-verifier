@@ -177,16 +177,20 @@ class SaMDAuditor:
             f"--- RETRIEVED DOSSIER EXCERPTS ---\n{dossier_ctx}\n"
         )
 
+        parse_kwargs: dict[str, object] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "response_format": _LLMRequirementVerdict,
+        }
+        # Only legacy GPT-3.5/GPT-4 models accept temperature=0.0; newer reasoning/GPT-5+/6+ models require default
+        if self.model.startswith(("gpt-4", "gpt-3.5")):
+            parse_kwargs["temperature"] = 0.0
+
         async with semaphore:
-            completion = await client.beta.chat.completions.parse(
-                model=self.model,
-                temperature=0.0,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                response_format=_LLMRequirementVerdict,
-            )
+            completion = await client.beta.chat.completions.parse(**parse_kwargs)
 
         verdict = completion.choices[0].message.parsed
         if verdict is None:
