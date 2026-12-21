@@ -926,7 +926,7 @@
       "category": "annex_ii_structure",
       "severity": "high",
       "title": "Missing Pillar: Annex II §4 — General Safety & Performance Requirements (GSPR) Checklist",
-      "detail": "None of the 10 uploaded files contain terminology matching Annex II §4 — General Safety & Performance Requirements (GSPR) Checklist (checked keywords: gspr, general safety and performance, annex i, harmonised standard, harmonized standard).",
+      "detail": "None of the 10 uploaded files contain a dedicated section or substantive coverage for Annex II §4 — General Safety & Performance Requirements (GSPR) Checklist.",
       "source_files": []
     },
     {
@@ -934,7 +934,7 @@
       "category": "annex_ii_structure",
       "severity": "high",
       "title": "EU MDR Specific Element Absent: EU MDR Rule 11 / Annex VIII Software Classification",
-      "detail": "No reference found across 10 dossier files to EU MDR Rule 11 / Annex VIII Software Classification (searched: rule 11, mdcg 2019-11, annex viii, class iia, class iib, class iii). Required before EU Notified Body submission.",
+      "detail": "Not referenced across any of the 10 uploaded dossier files. Required prior to EU MDR 2017/745 Notified Body submission.",
       "source_files": []
     },
     {
@@ -942,7 +942,7 @@
       "category": "annex_ii_structure",
       "severity": "high",
       "title": "EU MDR Specific Element Absent: EU Declaration of Conformity & Basic UDI-DI / EUDAMED",
-      "detail": "No reference found across 10 dossier files to EU Declaration of Conformity & Basic UDI-DI / EUDAMED (searched: declaration of conformity, basic udi-di, eudamed, srn, single registration number). Required before EU Notified Body submission.",
+      "detail": "Not referenced across any of the 10 uploaded dossier files. Required prior to EU MDR 2017/745 Notified Body submission.",
       "source_files": []
     },
     {
@@ -950,7 +950,7 @@
       "category": "annex_ii_structure",
       "severity": "high",
       "title": "EU MDR Specific Element Absent: EU Person Responsible for Regulatory Compliance (PRRC — Art. 15) & Authorized Rep",
-      "detail": "No reference found across 10 dossier files to EU Person Responsible for Regulatory Compliance (PRRC — Art. 15) & Authorized Rep (searched: prrc, article 15, authorised representative, authorized representative, ec rep). Required before EU Notified Body submission.",
+      "detail": "Not referenced across any of the 10 uploaded dossier files. Required prior to EU MDR 2017/745 Notified Body submission.",
       "source_files": []
     },
     {
@@ -958,7 +958,7 @@
       "category": "annex_ii_structure",
       "severity": "high",
       "title": "EU MDR Specific Element Absent: EU MDR Annex I GSPR Checklist & AFAP Risk Policy",
-      "detail": "No reference found across 10 dossier files to EU MDR Annex I GSPR Checklist & AFAP Risk Policy (searched: gspr, as far as possible, afap, 2017/745). Required before EU Notified Body submission.",
+      "detail": "Not referenced across any of the 10 uploaded dossier files. Required prior to EU MDR 2017/745 Notified Body submission.",
       "source_files": []
     },
     {

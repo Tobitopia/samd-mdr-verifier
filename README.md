@@ -46,6 +46,13 @@ Pure Python checks immediately catch missing EU MDR pillars, ISO 14971 `"Unaccep
 
 ![Zero-LLM Deterministic Checks](docs/screenshots/03_deterministic_checks.png)
 
+<details>
+<summary>Also included: Offline Statutory &amp; Guidance Explorer (EU MDR, EU AI Act, 6 MDCGs &amp; ISO/IEC Checklists)</summary>
+
+![Statutory & Standards Explorer](docs/screenshots/04_statutory_explorer.png)
+
+</details>
+
 ---
 
 ## 3. How It Works (3 Simple Steps)
@@ -154,6 +161,7 @@ uv run samd-verifier audit ./path/to/your_samd_folder --out reports/
 ---
 
 ## Attribution & License
+- **Code License:** [MIT License](LICENSE).
 - **Public EU Law & Guidance:** EU MDR 2017/745 & EU AI Act 2024/1689 (EUR-Lex) and official MDCG guidance PDFs (European Commission).
 - **Real Sample SaMD Dossier:** Tidepool Loop FDA 510(k) K203689 & Q-Submission documents by [Tidepool Project](https://www.tidepool.org/documents), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 - **Disclaimer:** Educational and portfolio decision-support tool only; not a certified eQMS or legal advice.
