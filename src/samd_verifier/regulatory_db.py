@@ -510,12 +510,32 @@ class RegulatoryDB:
         doc = pymupdf.open(pdf_path)
         page_texts: list[tuple[int, str]] = []
         for idx, page in enumerate(doc, start=1):
-            cleaned = _clean_ws(page.get_text("text"))
+            blocks = page.get_text("blocks", sort=True)
+            paragraphs: list[str] = []
+            for blk in blocks:
+                if len(blk) >= 7 and blk[6] != 0:
+                    continue
+                raw_blk = str(blk[4] or "").strip()
+                if not raw_blk:
+                    continue
+                lines = [ln.strip() for ln in raw_blk.splitlines() if ln.strip()]
+                if not lines:
+                    continue
+                merged: list[str] = []
+                for ln in lines:
+                    if merged and merged[-1].endswith("-") and ln and ln[0].islower():
+                        merged[-1] = merged[-1][:-1] + ln
+                    else:
+                        merged.append(ln)
+                para = _clean_ws(" ".join(merged))
+                if para:
+                    paragraphs.append(para)
+            cleaned = "\n\n".join(paragraphs)
             if len(cleaned) >= 120:
                 page_texts.append((idx, cleaned))
         doc.close()
 
-        summary_text = " ".join(t for _, t in page_texts[:2])[:2500]
+        summary_text = "\n\n".join(t for _, t in page_texts[:2])[:2500]
         nodes.append((
             root_id,
             "guidance",

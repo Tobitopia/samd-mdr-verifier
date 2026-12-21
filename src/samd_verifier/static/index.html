@@ -59,7 +59,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 20px;
+      gap: 16px;
     }
     .brand {
       display: flex;
@@ -104,13 +104,15 @@
       background: transparent;
       border: none;
       height: 58px;
-      padding: 0 14px;
+      padding: 0 12px;
       font-family: inherit;
       font-size: 13.5px;
       font-weight: 500;
       color: var(--ink-muted);
       cursor: pointer;
       position: relative;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: color 0.15s ease;
     }
     nav.tabs button:hover { color: var(--ink); }
@@ -164,6 +166,7 @@
       font-family: inherit;
       font-size: 13px;
       font-weight: 500;
+      white-space: nowrap;
       cursor: pointer;
       text-decoration: none;
       transition: background 0.15s, border-color 0.15s;
@@ -181,7 +184,7 @@
     main.container {
       max-width: 1320px;
       margin: 0 auto;
-      padding: 20px 24px 48px;
+      padding: 16px 24px 48px;
     }
 
     /* Context & KPI Strip */
@@ -189,13 +192,13 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px 20px;
+      padding: 13px 18px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 18px;
+      gap: 14px;
+      margin-bottom: 14px;
       box-shadow: var(--shadow-xs);
     }
     .context-left h1 {
@@ -341,7 +344,7 @@
     }
     table.data-table th {
       text-align: left;
-      padding: 9px 14px;
+      padding: 8px 14px;
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
@@ -352,7 +355,7 @@
       white-space: nowrap;
     }
     table.data-table td {
-      padding: 10px 14px;
+      padding: 7.5px 14px;
       border-bottom: 1px solid var(--border);
       color: var(--ink-secondary);
       vertical-align: middle;
@@ -387,7 +390,7 @@
       color: var(--ink-muted);
       margin: 16px 0 6px 0;
     }
-    .section-label:first-child { margin-top: 0; }
+    .panel-body > .section-label:first-child { margin-top: 0; }
     .assessment-text {
       font-size: 14px;
       color: var(--ink);
@@ -662,7 +665,7 @@
     <div id="errorBanner" class="notice notice-error hidden" style="margin-bottom: 16px;"></div>
 
     <!-- Executive Context & KPI Strip -->
-    <section class="context-bar">
+    <section class="context-bar" id="contextBar">
       <div class="context-left">
         <h1 id="dossierTitle">Loading dossier...</h1>
         <div class="context-meta" id="dossierMeta"></div>
@@ -698,12 +701,12 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:92px;">ID</th>
-                  <th style="width:128px;">Status</th>
+                  <th style="width:90px;">ID</th>
+                  <th style="width:124px;">Status</th>
                   <th>Requirement</th>
-                  <th style="width:280px;">Regulatory Basis</th>
-                  <th style="width:120px;">Quotes Verified</th>
-                  <th style="width:84px;"></th>
+                  <th style="width:295px;">Regulatory Basis</th>
+                  <th style="width:118px;">Quotes Verified</th>
+                  <th style="width:96px;"></th>
                 </tr>
               </thead>
               <tbody id="matrixTableBody"></tbody>
@@ -766,6 +769,31 @@
 
     <!-- TAB 2: Deterministic Checks (Zero-LLM) -->
     <section id="view-deterministic" class="hidden">
+      <!-- Parsed FMEA Table (displayed above findings when an .xlsx/.csv FMEA is present) -->
+      <div id="fmeaCard" class="card hidden" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Parsed ISO 14971 FMEA Risk Table</h2>
+            <p class="card-subtitle">Extracted directly from the uploaded Excel FMEA with merged-cell support and strict residual risk validation.</p>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:90px;">Hazard ID</th>
+                <th>Failure Mode / Hazard</th>
+                <th>Harm</th>
+                <th>Risk Mitigation</th>
+                <th style="width:110px;">Verification</th>
+                <th style="width:130px;">Residual Risk</th>
+              </tr>
+            </thead>
+            <tbody id="fmeaTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
           <div>
@@ -785,31 +813,6 @@
               </tr>
             </thead>
             <tbody id="detTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Parsed FMEA Table (only displayed when an .xlsx/.csv FMEA is present) -->
-      <div id="fmeaCard" class="card hidden" style="margin-bottom:18px;">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Parsed ISO 14971 FMEA Risk Table</h2>
-            <p class="card-subtitle">Extracted via merged-cell-aware openpyxl parser with safe residual acceptability normalization (never flips Unacceptable to Acceptable).</p>
-          </div>
-        </div>
-        <div style="overflow-x:auto;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width:90px;">Hazard ID</th>
-                <th>Failure Mode / Hazard</th>
-                <th>Harm</th>
-                <th>Risk Mitigation</th>
-                <th style="width:110px;">Verification</th>
-                <th style="width:130px;">Residual Risk</th>
-              </tr>
-            </thead>
-            <tbody id="fmeaTableBody"></tbody>
           </table>
         </div>
       </div>
@@ -973,32 +976,62 @@
       }
 
       const reqCount = (r.requirements || []).length;
-      const qRate = r.total_quotes ? Math.round((100 * r.verified_quotes) / r.total_quotes) + '%' : '—';
-      const cRate = r.total_citations ? Math.round((100 * r.verified_citations) / r.total_citations) + '%' : '—';
-      const cost = r.usage ? '$' + Number(r.usage.estimated_cost_usd).toFixed(4) : '$0.00';
+      if (reqCount === 0) {
+        const det = r.deterministic_findings || [];
+        const highCount = det.filter(f => f.severity === 'high').length;
+        const medCount = det.filter(f => f.severity === 'medium').length;
+        const fmeaCount = (appData.fmea_rows || []).length;
+        const fileCount = (r.documents || []).length;
+        document.getElementById('kpiStrip').innerHTML = `
+          <div class="kpi-item">
+            <div class="kpi-label">High Alerts</div>
+            <div class="kpi-value" style="${highCount ? 'color:var(--red-ink);' : ''}">${highCount}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Medium Alerts</div>
+            <div class="kpi-value">${medCount}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">FMEA Rows</div>
+            <div class="kpi-value">${fmeaCount}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Files Parsed</div>
+            <div class="kpi-value">${fileCount}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">API Cost</div>
+            <div class="kpi-value">$0.00 <span class="kpi-sub">Zero-LLM</span></div>
+          </div>
+        `;
+      } else {
+        const qRate = r.total_quotes ? Math.round((100 * r.verified_quotes) / r.total_quotes) + '%' : '—';
+        const cRate = r.total_citations ? Math.round((100 * r.verified_citations) / r.total_citations) + '%' : '—';
+        const cost = r.usage ? '$' + Number(r.usage.estimated_cost_usd).toFixed(4) : '$0.00';
 
-      document.getElementById('kpiStrip').innerHTML = `
-        <div class="kpi-item">
-          <div class="kpi-label">Covered</div>
-          <div class="kpi-value">${r.covered_count} <span class="kpi-sub">/ ${reqCount}</span></div>
-        </div>
-        <div class="kpi-item">
-          <div class="kpi-label">Partial Gap</div>
-          <div class="kpi-value">${r.partial_gap_count}</div>
-        </div>
-        <div class="kpi-item">
-          <div class="kpi-label">Missing</div>
-          <div class="kpi-value">${r.missing_count}</div>
-        </div>
-        <div class="kpi-item">
-          <div class="kpi-label">Quotes Verified</div>
-          <div class="kpi-value">${qRate} <span class="kpi-sub">${r.total_quotes ? `(${r.verified_quotes}/${r.total_quotes})` : ''}</span></div>
-        </div>
-        <div class="kpi-item">
-          <div class="kpi-label">Citations / Cost</div>
-          <div class="kpi-value">${cRate} <span class="kpi-sub">${cost}</span></div>
-        </div>
-      `;
+        document.getElementById('kpiStrip').innerHTML = `
+          <div class="kpi-item">
+            <div class="kpi-label">Covered</div>
+            <div class="kpi-value">${r.covered_count} <span class="kpi-sub">/ ${reqCount}</span></div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Partial Gap</div>
+            <div class="kpi-value">${r.partial_gap_count}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Missing</div>
+            <div class="kpi-value">${r.missing_count}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Quotes Verified</div>
+            <div class="kpi-value">${qRate} <span class="kpi-sub">${r.total_quotes ? `(${r.verified_quotes}/${r.total_quotes})` : ''}</span></div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Citations / Cost</div>
+            <div class="kpi-value">${cRate} <span class="kpi-sub">${cost}</span></div>
+          </div>
+        `;
+      }
 
       // Sync dropdown if preset
       const sel = document.getElementById('dossierSelect');
@@ -1069,7 +1102,7 @@
             <td style="color:var(--ink); font-weight:500;">${esc(r.title)}</td>
             <td style="font-size:12.5px; color:var(--ink-muted);">${esc((r.mdr_references || []).join(', '))}</td>
             <td class="mono">${totalQ ? `${verifiedQ} / ${totalQ}` : '—'}</td>
-            <td style="text-align:right; font-size:12px; color:${isSel ? 'var(--accent)' : 'var(--ink-muted)'}; font-weight:${isSel ? '600' : '500'};">${isSel ? 'Viewing' : 'Inspect &rarr;'}</td>
+            <td style="text-align:right; white-space:nowrap; font-size:12px; color:${isSel ? 'var(--accent)' : 'var(--ink-muted)'}; font-weight:${isSel ? '600' : '500'};">${isSel ? 'Viewing' : 'Inspect &rarr;'}</td>
           </tr>
         `;
       }).join('');
@@ -1095,8 +1128,12 @@
       if (activeReq) renderInspector(activeReq);
     }
 
+    function cleanDisplayText(text) {
+      return String(text || '').replace(/([a-z,;])\n{2,}([a-z])/g, '$1 $2');
+    }
+
     function highlightQuote(pageText, quote) {
-      const safe = esc(pageText || '');
+      const safe = esc(cleanDisplayText(pageText));
       if (!quote || quote.trim().length < 10) return safe;
       const words = quote.trim().split(/\s+/).filter(Boolean).map(w => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
       if (!words.length) return safe;
@@ -1243,6 +1280,8 @@
         document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
         document.getElementById(`tab-btn-${t}`).classList.toggle('active', t === tab);
       });
+      const ctx = document.getElementById('contextBar');
+      if (ctx) ctx.classList.toggle('hidden', tab === 'law');
       if (tab === 'law' && !document.getElementById('lawResultList').children.length) {
         searchLaw();
       }

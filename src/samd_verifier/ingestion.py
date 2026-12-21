@@ -102,6 +102,7 @@ def parse_fmea_spreadsheet(filename: str, raw_bytes: bytes) -> list[FMEARow]:
             for field, patterns in FMEA_COLUMN_PATTERNS.items():
                 if field not in col_map and any(re.search(p, low) for p in patterns):
                     col_map[field] = c_idx
+                    break
         if len(col_map) > len(best_col_map):
             best_col_map = col_map
             header_idx = idx

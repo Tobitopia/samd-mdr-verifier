@@ -94,7 +94,11 @@ def test_fmea_unacceptable_regression_and_merged_cells() -> None:
 
     rows = parse_fmea_spreadsheet("risk_fmea.xlsx", xlsx_bytes)
     assert len(rows) == 2
+    assert rows[0].hazard_id == "HAZ-001"
+    assert rows[0].hazard == "Insulin overdose calculation"
     assert rows[0].residual_acceptability == "Acceptable"
+    assert rows[1].hazard_id == "HAZ-002"
+    assert rows[1].hazard == "Dropped CGM packet"
     assert rows[1].residual_acceptability == "Unacceptable"
     # Must NOT fabricate default mitigation or verification
     assert rows[1].mitigation == ""

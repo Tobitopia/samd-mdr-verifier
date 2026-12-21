@@ -121,8 +121,8 @@ def run_deterministic_checks(
                     severity="high",
                     title=f"Missing Pillar: {dom['name']}",
                     detail=(
-                        f"None of the {len(documents)} uploaded files contain terminology matching "
-                        f"{dom['name']} (checked keywords: {', '.join(keywords)})."
+                        f"None of the {len(documents)} uploaded files contain a dedicated section or "
+                        f"substantive coverage for {dom['name']}."
                     ),
                     source_files=[],
                 )
@@ -139,8 +139,8 @@ def run_deterministic_checks(
                     severity="high",
                     title=f"EU MDR Specific Element Absent: {label}",
                     detail=(
-                        f"No reference found across {len(documents)} dossier files to {label} "
-                        f"(searched: {', '.join(markers)}). Required before EU Notified Body submission."
+                        f"Not referenced across any of the {len(documents)} uploaded dossier files. "
+                        f"Required prior to EU MDR 2017/745 Notified Body submission."
                     ),
                     source_files=[],
                 )
