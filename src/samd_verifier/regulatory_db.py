@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import warnings
 from pathlib import Path
 from typing import Any, Optional
 
 import pymupdf
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from samd_verifier.config import settings
 
@@ -44,6 +45,88 @@ MDCG_METADATA: dict[str, dict[str, Any]] = {
     },
 }
 
+# Original, non-verbatim objective-evidence checklists for key SaMD harmonized standards.
+# Intentionally avoids copyrighted ISO/IEC full text while preserving accurate clause-to-MDR crosswalks.
+STANDARD_CHECKLISTS: list[dict[str, Any]] = [
+    {
+        "id": "std_iso_14971_cl_4_7",
+        "source_doc": "ISO 14971:2019 (Checklist)",
+        "number": "ISO 14971:2019 Cl. 4–7",
+        "title": "ISO 14971:2019 Clauses 4–7 — Risk Management Process, Hazard Analysis & Risk Control Hierarchy",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify documented Risk Management Plan (Cl. 4.4), "
+            "intended use & foreseeable misuse identification (Cl. 5.2–5.4), hazard & hazardous situation estimation (Cl. 5.5), "
+            "risk control option analysis following priority order (inherently safe design -> protective measures/alarms -> "
+            "information for safety & training, Cl. 7.1), objective verification of control implementation & effectiveness (Cl. 7.2), "
+            "and EU MDR Annex ZA alignment requiring 'As Far As Possible' (AFAP) risk reduction rather than ALARP."
+        ),
+        "supports": ["mdr_gspr_1", "mdr_gspr_2", "mdr_gspr_3", "mdr_gspr_4"],
+    },
+    {
+        "id": "std_iso_14971_cl_8_10",
+        "source_doc": "ISO 14971:2019 (Checklist)",
+        "number": "ISO 14971:2019 Cl. 8–10",
+        "title": "ISO 14971:2019 Clauses 8–10 — Overall Residual Risk, Benefit-Risk & Production/Post-Production",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify overall residual risk acceptability evaluation "
+            "with documented benefit-risk rationale (Cl. 8), formal Risk Management Report approved prior to release (Cl. 9), "
+            "and active feedback loop from production/post-market surveillance complaints and vigilance back into the risk file (Cl. 10)."
+        ),
+        "supports": ["mdr_gspr_1", "mdr_gspr_3", "mdr_gspr_8", "mdr_art_83"],
+    },
+    {
+        "id": "std_iec_62304_cl_4_5",
+        "source_doc": "IEC 62304:2006+A1:2015 (Checklist)",
+        "number": "IEC 62304 Cl. 4.3 & 5",
+        "title": "IEC 62304 Clauses 4.3 & 5 — Software Safety Classification (A/B/C), Architecture, SOUP & V&V",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify Software Safety Classification (Class A, B, or C) "
+            "based on worst-case harm before external mitigations (Cl. 4.3), Software Development Plan (Cl. 5.1), Software "
+            "Requirements Specification (Cl. 5.2), Software Architecture with segregated software items & complete SOUP inventory "
+            "including versions and anomaly review (Cl. 5.3), detailed design for Class B/C (Cl. 5.4), and documented unit, "
+            "integration, and system verification test protocols/reports with traceability to requirements (Cl. 5.5–5.7)."
+        ),
+        "supports": ["mdr_gspr_17_1", "mdr_gspr_17_2", "mdr_annex_ii_sec_3"],
+    },
+    {
+        "id": "std_iec_62304_cl_6_9",
+        "source_doc": "IEC 62304:2006+A1:2015 (Checklist)",
+        "number": "IEC 62304 Cl. 6–9",
+        "title": "IEC 62304 Clauses 6–9 — Software Maintenance, Risk Management, Configuration & Problem Resolution",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify Software Maintenance Plan for patches/OS updates (Cl. 6), "
+            "SOUP failure-mode risk analysis (Cl. 7.1), configuration & release management linking builds to source control (Cl. 8), "
+            "and formal Problem Resolution / anomaly disposition process prior to software release (Cl. 9)."
+        ),
+        "supports": ["mdr_gspr_17_1", "mdr_gspr_17_4", "mdr_art_83"],
+    },
+    {
+        "id": "std_iec_62366_1",
+        "source_doc": "IEC 62366-1:2015+A1:2020 (Checklist)",
+        "number": "IEC 62366-1 Cl. 5",
+        "title": "IEC 62366-1 Clause 5 — Usability Engineering File, Use Specification, Formative & Summative Validation",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify documented Use Specification (intended users, "
+            "patient profiles, use environment, Cl. 5.1), identification of hazard-related use scenarios & use errors linked to "
+            "ISO 14971 (Cl. 5.2–5.5), User Interface Specification & Formative Evaluation records (Cl. 5.6–5.8), and Summative "
+            "Usability Validation protocol & report on final UI with representative users and residual use-error analysis (Cl. 5.9)."
+        ),
+        "supports": ["mdr_gspr_5", "mdr_gspr_8", "mdr_gspr_23_4"],
+    },
+    {
+        "id": "std_iso_13485_cl_7_3",
+        "source_doc": "ISO 13485:2016 (Checklist)",
+        "number": "ISO 13485:2016 Cl. 7.3 & 8.2",
+        "title": "ISO 13485:2016 Clauses 7.3 & 8.2 — Design & Development Controls, Traceability & Post-Market Feedback",
+        "text": (
+            "Original RA objective-evidence checklist (non-verbatim): Verify QMS Design & Development File (DHF) linking "
+            "Design Inputs, Design Outputs, Design Reviews, Verification, Validation, Design Transfer, and Design Changes (Cl. 7.3), "
+            "plus documented Complaint Handling, Regulatory Reporting, and CAPA effectiveness verification (Cl. 8.2 & 8.5)."
+        ),
+        "supports": ["mdr_art_10", "mdr_art_83", "mdr_annex_ii_sec_3"],
+    },
+]
+
 ROMAN_RE = r"(?:XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)"
 ARTICLE_REF_RE = re.compile(r"\bArticle\s+(\d+)(?:\((\d+)\))?", re.IGNORECASE)
 ANNEX_REF_RE = re.compile(rf"\bAnnex\s+({ROMAN_RE})\b", re.IGNORECASE)
@@ -54,7 +137,7 @@ def _clean_ws(text: str) -> str:
 
 
 class RegulatoryDB:
-    """Embedded SQLite + FTS5 + Graph Cross-Reference Store for public EU MDR & MDCG law."""
+    """Embedded SQLite + FTS5 + Cross-Reference Store for public EU MDR, EU AI Act, MDCG & SaMD checklists."""
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
         self.db_path = Path(db_path or settings.regulatory_db_path)
@@ -75,8 +158,8 @@ class RegulatoryDB:
 
                 CREATE TABLE nodes (
                     id TEXT PRIMARY KEY,
-                    doc_type TEXT NOT NULL,       -- statute | definition | gspr | rule | annex | guidance
-                    source_doc TEXT NOT NULL,     -- EU MDR 2017/745 | MDCG 2019-11 | ...
+                    doc_type TEXT NOT NULL,       -- statute | definition | gspr | rule | annex | guidance | ai_act | standard_checklist
+                    source_doc TEXT NOT NULL,
                     number TEXT NOT NULL,
                     title TEXT NOT NULL,
                     breadcrumb TEXT NOT NULL,
@@ -86,7 +169,7 @@ class RegulatoryDB:
                 CREATE TABLE edges (
                     source_id TEXT NOT NULL,
                     target_id TEXT NOT NULL,
-                    relationship TEXT NOT NULL,   -- REFERENCES | INTERPRETS | CONTAINS
+                    relationship TEXT NOT NULL,   -- REFERENCES | INTERPRETS | CONTAINS | SUPPORTS_PRESUMPTION
                     PRIMARY KEY (source_id, target_id, relationship)
                 );
 
@@ -105,7 +188,7 @@ class RegulatoryDB:
             )
 
     def build_from_directory(self, regulations_dir: Optional[Path] = None) -> dict[str, int]:
-        """Parse public EU MDR EUR-Lex HTML and official MDCG PDFs into SQLite."""
+        """Parse public EU MDR + EU AI Act EUR-Lex HTML, official MDCG PDFs, and original SaMD checklists."""
         reg_dir = Path(regulations_dir or (settings.data_dir / "regulations"))
         self.init_schema()
 
@@ -118,6 +201,12 @@ class RegulatoryDB:
             nodes.extend(mdr_nodes)
             edges.update(mdr_edges)
 
+        ai_act_html = reg_dir / "eu_law" / "eu_ai_act_2024_1689.html"
+        if ai_act_html.exists():
+            ai_nodes, ai_edges = self._parse_ai_act_html(ai_act_html)
+            nodes.extend(ai_nodes)
+            edges.update(ai_edges)
+
         mdcg_dir = reg_dir / "mdcg"
         if mdcg_dir.exists():
             for pdf_path in sorted(mdcg_dir.glob("*.pdf")):
@@ -125,8 +214,20 @@ class RegulatoryDB:
                 nodes.extend(g_nodes)
                 edges.update(g_edges)
 
+        for item in STANDARD_CHECKLISTS:
+            nodes.append((
+                item["id"],
+                "standard_checklist",
+                item["source_doc"],
+                item["number"],
+                item["title"],
+                f"SaMD Standards Crosswalk > {item['number']}",
+                item["text"],
+            ))
+            for target_id in item["supports"]:
+                edges.add((item["id"], target_id, "SUPPORTS_PRESUMPTION"))
+
         valid_ids = {n[0] for n in nodes}
-        # Keep only edges whose source & target actually exist in the DB (zero dangling stubs!)
         clean_edges = [e for e in edges if e[0] in valid_ids and e[1] in valid_ids and e[0] != e[1]]
 
         with self._connect() as conn:
@@ -149,17 +250,12 @@ class RegulatoryDB:
     def _parse_mdr_html(
         self, html_path: Path
     ) -> tuple[list[tuple[str, str, str, str, str, str, str]], set[tuple[str, str, str]]]:
-        """Parse EUR-Lex EU MDR 2017/745 HTML into Articles, Definitions, Annexes, GSPRs & Rules."""
-        import warnings
-        from bs4 import XMLParsedAsHTMLWarning
-
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
             soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "lxml")
         nodes: list[tuple[str, str, str, str, str, str, str]] = []
         edges: set[tuple[str, str, str]] = set()
 
-        # 1. Articles (EUR-Lex id="art_1" .. "art_123")
         for div in soup.find_all("div", id=re.compile(r"^art_\d+$")):
             raw_id = div.get("id", "")
             art_num = raw_id.split("_")[1]
@@ -179,13 +275,11 @@ class RegulatoryDB:
                 full_text,
             ))
 
-            # Cross-references inside article
             for m in ARTICLE_REF_RE.finditer(full_text):
                 edges.add((node_id, f"mdr_art_{m.group(1)}", "REFERENCES"))
             for m in ANNEX_REF_RE.finditer(full_text):
                 edges.add((node_id, f"mdr_annex_{m.group(1).lower()}", "REFERENCES"))
 
-            # Extract Article 2 Definitions individually
             if art_num == "2":
                 def_matches = re.finditer(
                     r"\((\d{1,2})\)\s+[‘'\"]([^’'\"]{2,80})[’'\"]\s+means\s+([^;]{15,800})",
@@ -205,7 +299,6 @@ class RegulatoryDB:
                     ))
                     edges.add((node_id, def_id, "CONTAINS"))
 
-        # 2. Annexes (EUR-Lex id="anx_I" .. "anx_XVII")
         for div in soup.find_all("div", id=re.compile(rf"^anx_{ROMAN_RE}$")):
             roman = div.get("id", "").split("_")[1]
             annex_id = f"mdr_annex_{roman.lower()}"
@@ -217,7 +310,6 @@ class RegulatoryDB:
             if not raw_text:
                 raw_text = _clean_ws(div.get_text(" "))
 
-            # Store concise summary on root annex node (full text split into sub-sections below)
             nodes.append((
                 annex_id,
                 "annex",
@@ -228,21 +320,16 @@ class RegulatoryDB:
                 raw_text[:8000],
             ))
 
-            # Split Annex I into canonical GSPR nodes (1..23 and key sub-clauses like 14.2, 17.1-17.4, 23.1, 23.4)
             if roman == "I":
                 gspr_nodes, gspr_edges = self._split_annex_i_gsprs(raw_text, annex_id)
                 nodes.extend(gspr_nodes)
                 edges.update(gspr_edges)
-
-            # Split Annex II into Technical Documentation sections (1..6)
             elif roman == "II":
                 sec_nodes, sec_edges = self._split_numbered_sections(
                     raw_text, annex_id, "mdr_annex_ii_sec", "EU MDR Annex II", "annex"
                 )
                 nodes.extend(sec_nodes)
                 edges.update(sec_edges)
-
-            # Split Annex VIII into Classification Rules (Rule 1..Rule 22, esp. Rule 11!)
             elif roman == "VIII":
                 rule_nodes, rule_edges = self._split_annex_viii_rules(raw_text, annex_id)
                 nodes.extend(rule_nodes)
@@ -250,15 +337,54 @@ class RegulatoryDB:
 
         return nodes, edges
 
+    def _parse_ai_act_html(
+        self, html_path: Path
+    ) -> tuple[list[tuple[str, str, str, str, str, str, str]], set[tuple[str, str, str]]]:
+        """Parse public EUR-Lex EU AI Act (2024/1689) Articles with collision-free ai_act_ prefix."""
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
+            soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "lxml")
+
+        nodes: list[tuple[str, str, str, str, str, str, str]] = []
+        edges: set[tuple[str, str, str]] = set()
+
+        for div in soup.find_all("div", id=re.compile(r"^art_\d+$")):
+            art_num = div.get("id", "").split("_")[1]
+            node_id = f"ai_act_art_{art_num}"
+            title_el = div.find(["p", "div"], class_=re.compile(r"sti-art|oj-sti-art"))
+            title = _clean_ws(title_el.get_text(" ")) if title_el else f"Article {art_num}"
+            full_text = _clean_ws(div.get_text(" "))
+            if len(full_text) < 30:
+                continue
+
+            nodes.append((
+                node_id,
+                "ai_act",
+                "EU AI Act 2024/1689",
+                f"AI Act Art. {art_num}",
+                f"EU AI Act Article {art_num}: {title}",
+                f"EU AI Act 2024/1689 > Article {art_num}: {title}",
+                full_text[:6000],
+            ))
+            for m in ARTICLE_REF_RE.finditer(full_text):
+                edges.add((node_id, f"ai_act_art_{m.group(1)}", "REFERENCES"))
+
+        for ai_art, mdr_target in [
+            ("ai_act_art_6", "mdr_annex_viii_rule_11"),
+            ("ai_act_art_9", "mdr_gspr_3"),
+            ("ai_act_art_11", "mdr_annex_ii"),
+            ("ai_act_art_15", "mdr_gspr_17_4"),
+        ]:
+            edges.add((ai_art, mdr_target, "INTERPRETS"))
+
+        return nodes, edges
+
     def _split_annex_i_gsprs(
         self, annex_text: str, annex_id: str
     ) -> tuple[list[tuple[str, str, str, str, str, str, str]], set[tuple[str, str, str]]]:
-        """Extract individual MDR Annex I GSPR clauses (e.g., 1, 2, 14.2, 17.1, 17.2, 17.4, 23.1, 23.4)."""
         nodes: list[tuple[str, str, str, str, str, str, str]] = []
         edges: set[tuple[str, str, str]] = set()
         lines = annex_text.splitlines()
-
-        # Match lines starting with a GSPR number like "1.", "17.1.", "17.4.", "23.4."
         gspr_header_re = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)\.\s+(.+)$")
         current_num: Optional[str] = None
         current_lines: list[str] = []
@@ -293,7 +419,6 @@ class RegulatoryDB:
                 current_num = m.group(1)
                 current_lines = [line.strip()]
             elif current_num is not None:
-                # Stop collecting if a new CHAPTER heading starts
                 if re.match(r"^CHAPTER\s+[IVX]+", line.strip()):
                     flush()
                     current_num = None
@@ -302,7 +427,6 @@ class RegulatoryDB:
                     current_lines.append(line.strip())
         flush()
 
-        # Deduplicate keeping longest text for same GSPR id
         best: dict[str, tuple[str, str, str, str, str, str, str]] = {}
         for n in nodes:
             if n[0] not in best or len(n[6]) > len(best[n[0]][6]):
@@ -314,7 +438,6 @@ class RegulatoryDB:
     ) -> tuple[list[tuple[str, str, str, str, str, str, str]], set[tuple[str, str, str]]]:
         nodes: list[tuple[str, str, str, str, str, str, str]] = []
         edges: set[tuple[str, str, str]] = set()
-
         pattern = re.compile(r"(?:^|\n)(?:[\d.]+\s+)?Rule\s+(\d{1,2})\b", re.IGNORECASE)
         matches = list(pattern.finditer(annex_text))
         for i, m in enumerate(matches):
@@ -371,7 +494,6 @@ class RegulatoryDB:
     def _parse_mdcg_pdf(
         self, pdf_path: Path
     ) -> tuple[list[tuple[str, str, str, str, str, str, str]], set[tuple[str, str, str]]]:
-        """Parse an official MDCG PDF cleanly into page-level guidance nodes with proper INTERPRETS edges."""
         stem = pdf_path.stem.lower().replace("-", "_")
         meta = MDCG_METADATA.get(
             stem,
@@ -388,8 +510,7 @@ class RegulatoryDB:
         doc = pymupdf.open(pdf_path)
         page_texts: list[tuple[int, str]] = []
         for idx, page in enumerate(doc, start=1):
-            raw = page.get_text("text")
-            cleaned = _clean_ws(raw)
+            cleaned = _clean_ws(page.get_text("text"))
             if len(cleaned) >= 120:
                 page_texts.append((idx, cleaned))
         doc.close()
@@ -426,7 +547,7 @@ class RegulatoryDB:
 
         return nodes, edges
 
-    # --- Query API (used by Auditor, CLI, MCP Server & UI) ---
+    # --- Query API ---
 
     def ensure_built(self) -> None:
         if not self.db_path.exists():
@@ -470,7 +591,6 @@ class RegulatoryDB:
             return [dict(r) for r in rows]
 
     def search(self, query: str, limit: int = 8, doc_type: Optional[str] = None) -> list[dict[str, Any]]:
-        """BM25 full-text search via SQLite FTS5."""
         self.ensure_built()
         tokens = re.findall(r"[A-Za-z0-9]{2,}", query)
         if not tokens:
@@ -506,27 +626,39 @@ class RegulatoryDB:
             return [dict(r) for r in rows]
 
     def verify_reference_id(self, ref: str) -> tuple[bool, str]:
-        """Programmatically verify whether a cited statutory/MDCG reference exists in SQLite."""
+        """Programmatically verify whether a cited EU MDR, EU AI Act, MDCG, or standard checklist ref exists."""
         self.ensure_built()
         clean = ref.strip()
         if not clean:
             return False, ""
 
-        # Direct ID match
         direct = self.get_node(clean)
         if direct:
             return True, direct["title"]
 
-        # Normalize common human-readable citations to canonical node IDs
         candidates: list[str] = []
         low = clean.lower()
 
+        if "ai act" in low or "2024/1689" in low:
+            m_ai = re.search(r"art(?:icle|\.)?\s*(\d{1,3})\b", low)
+            if m_ai:
+                candidates.append(f"ai_act_art_{m_ai.group(1)}")
+
+        if "14971" in low:
+            candidates.extend(["std_iso_14971_cl_4_7", "std_iso_14971_cl_8_10"])
+        if "62304" in low:
+            candidates.extend(["std_iec_62304_cl_4_5", "std_iec_62304_cl_6_9"])
+        if "62366" in low:
+            candidates.append("std_iec_62366_1")
+        if "13485" in low:
+            candidates.append("std_iso_13485_cl_7_3")
+
         m_def = re.search(r"article\s+2\s*\(\s*(\d{1,2})\s*\)", low)
-        if m_def:
+        if m_def and "ai act" not in low:
             candidates.append(f"mdr_art_2_{m_def.group(1)}")
 
         m_art = re.search(r"article\s+(\d{1,3})\b", low)
-        if m_art:
+        if m_art and "ai act" not in low:
             candidates.append(f"mdr_art_{m_art.group(1)}")
 
         m_gspr = re.search(r"gspr\s*(\d{1,2}(?:\.\d{1,2})?)", low)
@@ -538,7 +670,7 @@ class RegulatoryDB:
             candidates.append(f"mdr_annex_viii_rule_{m_rule.group(1)}")
 
         m_anx = re.search(rf"annex\s+({ROMAN_RE})\b", clean, re.IGNORECASE)
-        if m_anx:
+        if m_anx and "ai act" not in low:
             candidates.append(f"mdr_annex_{m_anx.group(1).lower()}")
 
         m_mdcg = re.search(r"mdcg\s+(\d{4})[-_\s]+(\d{1,2})", low)

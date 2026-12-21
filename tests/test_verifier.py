@@ -38,15 +38,19 @@ def test_regulatory_db_has_eu_mdr_and_mdcg_without_dangling_edges() -> None:
     assert stats["gspr"] >= 70
     assert stats["rule"] >= 20
     assert stats["guidance"] >= 100
-    assert stats["total_edges"] >= 500
+    assert stats["ai_act"] >= 100
+    assert stats["standard_checklist"] == 6
+    assert stats["total_edges"] >= 900
 
-    # Key SaMD nodes exist
+    # Key SaMD, EU AI Act & Standards Checklist nodes exist
     assert db.get_node("mdr_art_2_12") is not None
     assert db.get_node("mdr_annex_viii_rule_11") is not None
     assert db.get_node("mdr_gspr_17_4") is not None
     assert db.get_node("guidance_mdcg_2019_11") is not None
+    assert db.get_node("ai_act_art_6") is not None
+    assert db.get_node("std_iec_62304_cl_4_5") is not None
 
-    # Citation verification works and rejects fabricated citations
+    # Citation verification works across MDR, MDCG, AI Act & ISO/IEC checklists and rejects fabricated refs
     ok_art, title_art = db.verify_reference_id("Article 61")
     assert ok_art and "Clinical evaluation" in title_art
 
@@ -55,6 +59,15 @@ def test_regulatory_db_has_eu_mdr_and_mdcg_without_dangling_edges() -> None:
 
     ok_mdcg, _ = db.verify_reference_id("MDCG 2019-16")
     assert ok_mdcg
+
+    ok_ai, _ = db.verify_reference_id("EU AI Act Article 15")
+    assert ok_ai
+
+    ok_iso, _ = db.verify_reference_id("ISO 14971:2019 Cl. 4")
+    assert ok_iso
+
+    ok_iec, _ = db.verify_reference_id("IEC 62304 Cl. 5")
+    assert ok_iec
 
     ok_fake, _ = db.verify_reference_id("Article 999")
     assert not ok_fake
@@ -240,3 +253,47 @@ def test_mcp_tools_work_offline_without_api_key() -> None:
     )
     assert qcheck["verified"] is True
     assert estimate_cost_usd("gpt-4o-mini", 20000, 3000) < 0.01
+
+
+def test_table_aware_pdf_extraction_and_mini_fmea_fixture() -> None:
+    # Verify real Tidepool URRA PDF preserves multi-column table structure as Markdown
+    urra_path = settings.sample_dossier_dir / "05_Use_Related_Risk_Analysis.pdf"
+    parsed = parse_document_bytes(urra_path.name, urra_path.read_bytes())
+    assert "|" in parsed.pages[2].text and "TL.064" in parsed.pages[2].text
+
+    # Verify bundled mini FMEA + SOUP fixture catches deterministic blockers
+    docs, raw_map = load_dossier_from_directory(settings.mini_fmea_dossier_dir)
+    findings, fmea_rows = run_deterministic_checks(docs, raw_map)
+    assert len(fmea_rows) == 4
+    ids = {f.check_id for f in findings}
+    assert {"DET-FMEA-01", "DET-FMEA-02", "DET-FMEA-03", "DET-SOUP-01"}.issubset(ids)
+
+
+def test_fastapi_web_endpoints_and_exports() -> None:
+    from fastapi.testclient import TestClient
+    from samd_verifier.web import app
+
+    client = TestClient(app)
+    r_index = client.get("/")
+    assert r_index.status_code == 200
+    assert "SaMD MDR Verifier" in r_index.text
+
+    r_state = client.get("/api/state")
+    assert r_state.status_code == 200
+    payload = r_state.json()
+    assert payload["db_stats"]["ai_act"] >= 100
+
+    r_mini = client.post("/api/preset/mini_fmea_soup")
+    assert r_mini.status_code == 200
+    assert len(r_mini.json()["fmea_rows"]) == 4
+
+    r_law = client.get("/api/law/search", params={"q": "Rule 11", "doc_type": "rule"})
+    assert r_law.status_code == 200
+    assert len(r_law.json()["results"]) >= 1
+
+    # Switch back to tidepool and test real binary exports
+    client.post("/api/preset/tidepool_loop")
+    r_docx = client.get("/api/export/docx")
+    assert r_docx.status_code == 200 and r_docx.content[:2] == b"PK"
+    r_xlsx = client.get("/api/export/xlsx")
+    assert r_xlsx.status_code == 200 and r_xlsx.content[:2] == b"PK"

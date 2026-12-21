@@ -146,5 +146,17 @@ def run_audit(
     console.print(f"[green]Exported:[/green] {paths['docx']} , {paths['xlsx']} , {paths['json']}")
 
 
+@app.command("ui")
+def launch_ui(
+    host: str = typer.Option("127.0.0.1", help="Host address to bind."),
+    port: int = typer.Option(8000, help="Port to run the web workbench on."),
+) -> None:
+    """Launch the clean 1-page FastAPI EU MDR Pre-Audit Workbench in your browser."""
+    import uvicorn
+
+    console.print(f"[bold]Starting SaMD EU MDR Verifier UI at http://{host}:{port}[/bold]")
+    uvicorn.run("samd_verifier.web:app", host=host, port=port, reload=False)
+
+
 if __name__ == "__main__":
     app()

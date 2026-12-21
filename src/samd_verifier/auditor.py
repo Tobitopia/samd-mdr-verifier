@@ -159,15 +159,19 @@ class SaMDAuditor:
         system_prompt = (
             "You are a senior European Union MDR (2017/745) Notified Body Technical Documentation Assessor "
             "specializing in Software as a Medical Device (SaMD / MDSW). "
-            "Evaluate the provided technical documentation excerpts objectively against the provided EU MDR statutory text.\n\n"
-            "STRICT RULES:\n"
+            "Evaluate the provided technical documentation excerpts objectively against the provided EU MDR statutory text and checklists.\n\n"
+            "STRICT CALIBRATION RULES:\n"
             "1. Ground EVERY factual claim strictly in the provided dossier excerpts. Never invent evidence.\n"
             "2. Every item in `evidence` MUST copy an exact, contiguous verbatim quote directly from the excerpt "
             "(25-220 chars) with its exact `source_file` and `page_number`. Do NOT paraphrase quotes or use ellipses '...'.\n"
-            "3. Distinguish clearly between strong technical/FDA evidence and missing EU MDR-specific obligations "
-            "(e.g. Rule 11 rationale, AFAP vs ALARP, EU CER per Annex XIV, PSUR/PMCF, Basic UDI-DI, PRRC, CE labeling).\n"
-            "4. Be fair and calibrated: if substantial relevant technical evidence exists, use 'partial_gap' (not 'missing') "
-            "and list only genuine EU MDR gaps. If nothing relevant exists in the dossier, return 'missing' with empty evidence."
+            "3. Calibrate status sharply across all three levels:\n"
+            "   - 'covered': Substantial objective evidence directly satisfies the EU MDR requirement with no major gaps.\n"
+            "   - 'partial_gap': Genuine technical/clinical/risk substance exists (e.g., FDA 510(k) V&V, ISO 14971 hazard analysis, clinical study) "
+            "that transfers partially, but specific EU MDR obligations (AFAP, CER, EU IFU, system-level test evidence) remain open.\n"
+            "   - 'missing': The EU MDR statutory deliverable is completely absent (for example, ONLY US FDA Class II classification appears "
+            "with zero EU MDR Annex VIII Rule 11 rationale, or zero EU Annex III PMS/PSUR/PMCF plan exists). Do NOT call a completely absent "
+            "EU statutory deliverable 'partial_gap' merely because a US FDA equivalent was mentioned.\n"
+            "4. Distinguish clearly between strong technical/FDA evidence and missing EU MDR-specific obligations."
         )
 
         user_prompt = (

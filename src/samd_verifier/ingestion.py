@@ -139,8 +139,90 @@ def parse_fmea_spreadsheet(filename: str, raw_bytes: bytes) -> list[FMEARow]:
     return fmea_rows
 
 
+def _reflow_pdf_block(raw: str) -> str:
+    """Clean hard mid-sentence line wraps from PDF prose while keeping bullets & headings intact."""
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in raw.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        return ""
+    merged: list[str] = []
+    for ln in lines:
+        is_bullet = bool(re.match(r"^(?:[●•▪◦\-*]|\d+[.)]|[A-Z]{1,3}\.)\s+", ln))
+        if not merged or is_bullet:
+            merged.append(ln)
+        elif merged[-1].endswith("-"):
+            merged[-1] = merged[-1][:-1] + ln
+        elif merged[-1][-1:] in ".!?:;" and len(ln) < 70 and ln[0].isupper():
+            merged.append(ln)
+        else:
+            merged[-1] = merged[-1] + " " + ln
+    return "\n".join(merged)
+
+
+def _rows_to_markdown(rows: list[list[Any]]) -> str:
+    """Fast pure-Python Markdown table formatter over PyMuPDF tbl.extract() rows."""
+    cleaned: list[list[str]] = []
+    for r in rows:
+        cells = [re.sub(r"\s+", " ", str(c or "")).strip().replace("|", "/") for c in r]
+        if any(cells):
+            cleaned.append(cells)
+    if len(cleaned) < 2:
+        return ""
+    width = max(len(r) for r in cleaned)
+    norm = [r + [""] * (width - len(r)) for r in cleaned]
+    lines = ["| " + " | ".join(norm[0]) + " |", "| " + " | ".join(["---"] * width) + " |"]
+    for row in norm[1:]:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
+
+
+def _extract_pdf_page_structured(page: pymupdf.Page) -> str:
+    """Extract PDF page text preserving bordered multi-column tables as Markdown and reflowing prose."""
+    tables_info: list[tuple[pymupdf.Rect, str]] = []
+    try:
+        drawings = page.get_drawings()
+        if 6 <= len(drawings) <= 400:
+            found = page.find_tables(strategy="lines_strict")
+            for tbl in found.tables:
+                if tbl.col_count >= 2 and tbl.row_count >= 2:
+                    md = _rows_to_markdown(tbl.extract())
+                    if md:
+                        tables_info.append((pymupdf.Rect(tbl.bbox), md))
+    except Exception:
+        tables_info = []
+
+    items: list[tuple[float, str]] = []
+    for rect, md in tables_info:
+        items.append((rect.y0, md))
+
+    # Extract prose text blocks outside detected table bounding boxes
+    for block in page.get_text("blocks"):
+        if len(block) < 5 or block[6] != 0:  # 0 = text block
+            continue
+        b_rect = pymupdf.Rect(block[:4])
+        # Skip blocks that overlap >40% with an already-extracted table
+        overlaps_table = False
+        b_area = max(b_rect.get_area(), 1.0)
+        for t_rect, _ in tables_info:
+            inter = b_rect & t_rect
+            if not inter.is_empty and (inter.get_area() / b_area) > 0.40:
+                overlaps_table = True
+                break
+        if overlaps_table:
+            continue
+        cleaned = _reflow_pdf_block(str(block[4]))
+        if cleaned:
+            items.append((b_rect.y0, cleaned))
+
+    if not items:
+        return _reflow_pdf_block(page.get_text("text"))
+
+    items.sort(key=lambda pair: pair[0])
+    return "\n\n".join(text for _, text in items).strip()
+
+
 def parse_document_bytes(filename: str, raw_bytes: bytes) -> ParsedDocument:
-    """Parse PDF, DOCX, XLSX, CSV, Markdown, text, or dependency manifest into page-numbered text."""
+    """Parse PDF (table-aware + clean prose reflow), DOCX, XLSX, CSV, Markdown, text, or manifest."""
     ext = Path(filename).suffix.lower()
     lower_name = Path(filename).name.lower()
     pages: list[DocumentPage] = []
@@ -149,7 +231,7 @@ def parse_document_bytes(filename: str, raw_bytes: bytes) -> ParsedDocument:
     if ext == ".pdf":
         doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
         for idx, page in enumerate(doc, start=1):
-            text = page.get_text("text").strip()
+            text = _extract_pdf_page_structured(page)
             is_scanned = len(text) < 40
             if is_scanned:
                 scanned_pages.append(idx)
@@ -245,19 +327,30 @@ def parse_document_bytes(filename: str, raw_bytes: bytes) -> ParsedDocument:
     )
 
 
+_DOSSIER_CACHE: dict[tuple[str, tuple[tuple[str, int, int], ...]], tuple[list[ParsedDocument], dict[str, bytes]]] = {}
+
+
 def load_dossier_from_directory(folder: Path) -> tuple[list[ParsedDocument], dict[str, bytes]]:
-    """Ingest all supported files from a directory in deterministic sorted order."""
+    """Ingest all supported files from a directory in deterministic sorted order (cached by file mtime/size)."""
     supported = {".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".md", ".txt", ".json", ".toml", ".resolved"}
+    resolved = Path(folder).resolve()
+    candidate_paths = [
+        p for p in sorted(resolved.iterdir())
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in supported
+    ]
+    fingerprint = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in candidate_paths)
+    cache_key = (str(resolved), fingerprint)
+    if cache_key in _DOSSIER_CACHE:
+        return _DOSSIER_CACHE[cache_key]
+
     docs: list[ParsedDocument] = []
     raw_map: dict[str, bytes] = {}
-    for path in sorted(Path(folder).iterdir()):
-        if not path.is_file() or path.name.startswith("."):
-            continue
-        if path.suffix.lower() not in supported:
-            continue
+    for path in candidate_paths:
         raw = path.read_bytes()
         raw_map[path.name] = raw
         docs.append(parse_document_bytes(path.name, raw))
+
+    _DOSSIER_CACHE[cache_key] = (docs, raw_map)
     return docs, raw_map
 
 

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     data_dir: Path = PACKAGE_ROOT / "data"
     regulatory_db_path: Path = PACKAGE_ROOT / "data" / "regulatory.db"
     sample_dossier_dir: Path = PACKAGE_ROOT / "data" / "sample_dossier" / "tidepool_loop"
+    mini_fmea_dossier_dir: Path = PACKAGE_ROOT / "data" / "sample_dossier" / "mini_samd_fmea_soup"
     cached_sample_report_path: Path = (
         PACKAGE_ROOT / "data" / "sample_dossier" / "tidepool_loop_audit_cache.json"
     )
