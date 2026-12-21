@@ -123,7 +123,7 @@ Validation works at **three layers** — no fake benchmarks, no hardcoded test t
 ## 5. Quickstart (2 Minutes)
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Tobitopia/samd-mdr-verifier.git
 cd samd-mdr-verifier
 uv sync
 
