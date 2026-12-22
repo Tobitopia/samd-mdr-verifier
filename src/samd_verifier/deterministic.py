@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import json
 import re
+import urllib.error
+import urllib.request
 from collections import defaultdict
+from pathlib import Path
+from typing import Callable, Optional
 
-from samd_verifier.ingestion import extract_dependencies_from_manifest, parse_fmea_spreadsheet
+from samd_verifier.ingestion import (
+    extract_dependency_specs_from_manifest,
+    parse_fmea_spreadsheet,
+)
 from samd_verifier.models import DeterministicFinding, FMEARow, ParsedDocument
 
 
@@ -72,10 +80,87 @@ EU_MDR_SPECIFIC_MARKERS: list[tuple[str, str, list[str]]] = [
 
 TRACE_ID_RE = re.compile(r"\b((?:HAZ|RISK|SRS|REQ|SW|SPEC|TEST|TC|VER|MIT)[-_]\d{2,5})\b")
 
+# Unresolved placeholder / draft markers that should never remain in a Notified Body submission
+DRAFT_MARKER_RE = re.compile(
+    r"(?:\b(?:TBD|TBA|TODO|FIXME|PLACEHOLDER|DRAFT)\b|\[\s*(?:insert|tbd|todo|placeholder)[^\]]{0,60}\])"
+)
+
+# Superseded EU directives and outdated SaMD standards frequently left in legacy dossiers
+LEGACY_STANDARD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("MDD 93/42/EEC (superseded by EU MDR 2017/745)", re.compile(r"\b93/42/EEC\b", re.IGNORECASE)),
+    (
+        "MEDDEV 2.7/1 (legacy guidance — align with MDR Annex XIV / MDCG 2020-1)",
+        re.compile(r"\bMEDDEV\s*2\.7/1\b", re.IGNORECASE),
+    ),
+    (
+        "ISO 14971:2000/2007/2012 (superseded by EN ISO 14971:2019+A11:2021)",
+        re.compile(r"\bISO\s*14971:(?:2000|2007|2012)\b", re.IGNORECASE),
+    ),
+    (
+        "IEC 62304:2006 without Amendment 1:2015",
+        re.compile(r"\bIEC\s*62304:2006(?![^\n]{0,24}(?:A1|2015))\b", re.IGNORECASE),
+    ),
+]
+
+OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+
+
+def _manifest_osv_ecosystem(filename: str) -> Optional[str]:
+    lower = Path(filename).name.lower()
+    if lower in {"requirements.txt", "pyproject.toml"}:
+        return "PyPI"
+    if lower == "package.json":
+        return "npm"
+    if lower == "package.resolved":
+        return "SwiftURL"
+    return None
+
+
+def query_osv_vulnerabilities(
+    packages: list[tuple[str, str, str]],
+    timeout_s: float = 10.0,
+) -> list[tuple[str, str, list[str]]]:
+    """Query OSV.dev batch API for known CVEs on pinned (ecosystem, name, version) tuples."""
+    if not packages:
+        return []
+    payload = {
+        "queries": [
+            {"package": {"name": name, "ecosystem": eco}, "version": version}
+            for eco, name, version in packages
+        ]
+    }
+    req = urllib.request.Request(
+        OSV_BATCH_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "samd-mdr-verifier"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+
+    vulnerable: list[tuple[str, str, list[str]]] = []
+    for (_, name, version), res in zip(packages, body.get("results", [])):
+        vulns = [str(v.get("id")) for v in res.get("vulns", []) if v.get("id")]
+        if vulns:
+            vulnerable.append((name, version, vulns))
+    return vulnerable
+
+
+def _extract_verification_tokens(raw_ref: str) -> list[str]:
+    """Extract structured verification IDs (or a single non-trivial token) from an FMEA cell."""
+    trace_ids = TRACE_ID_RE.findall(raw_ref)
+    if trace_ids:
+        return sorted(set(trace_ids))
+    parts = [p.strip() for p in re.split(r"[,;/\n]+", raw_ref) if len(p.strip()) >= 3]
+    return parts[:5]
+
 
 def run_deterministic_checks(
     documents: list[ParsedDocument],
     raw_files: dict[str, bytes],
+    *,
+    check_cves: bool = False,
+    osv_query_fn: Optional[Callable[[list[tuple[str, str, str]]], list[tuple[str, str, list[str]]]]] = None,
 ) -> tuple[list[DeterministicFinding], list[FMEARow]]:
     """Run 100% reproducible, zero-LLM compliance & integrity checks across a SaMD dossier."""
     findings: list[DeterministicFinding] = []
@@ -84,10 +169,11 @@ def run_deterministic_checks(
     if not documents:
         return findings, all_fmea_rows
 
-    # Build lowercase full text per file
-    file_texts: dict[str, str] = {
-        doc.filename: "\n".join(p.text for p in doc.pages).lower() for doc in documents
+    # Build raw and lowercase full text per file
+    file_raw_texts: dict[str, str] = {
+        doc.filename: "\n".join(p.text for p in doc.pages) for doc in documents
     }
+    file_texts: dict[str, str] = {fname: txt.lower() for fname, txt in file_raw_texts.items()}
 
     # 1. Document Quality: Scanned / unreadable PDF page check
     qual_idx = 0
@@ -107,6 +193,57 @@ def run_deterministic_checks(
                     source_files=[doc.filename],
                 )
             )
+
+    # 1b. Document Quality: Draft / placeholder marker linter
+    draft_hits: list[str] = []
+    draft_files: list[str] = []
+    for doc in documents:
+        if doc.file_type == "dependency":
+            continue
+        matches = sorted(set(DRAFT_MARKER_RE.findall(file_raw_texts[doc.filename])))
+        if matches:
+            draft_files.append(doc.filename)
+            draft_hits.append(f"{doc.filename} ({', '.join(matches[:4])})")
+    if draft_hits:
+        findings.append(
+            DeterministicFinding(
+                check_id="DET-QUAL-DRAFT",
+                category="document_quality",
+                severity="medium",
+                title=f"Draft / Placeholder Markers Found in {len(draft_files)} File(s)",
+                detail=(
+                    f"Unresolved draft/placeholder text detected: {'; '.join(draft_hits[:6])}. "
+                    f"Resolve all TBD/TODO/DRAFT placeholders prior to Notified Body submission."
+                ),
+                source_files=draft_files[:8],
+            )
+        )
+
+    # 1c. Legacy / Superseded Standard & Directive Linter
+    legacy_hits: list[str] = []
+    legacy_files: set[str] = set()
+    for doc in documents:
+        if doc.file_type == "dependency":
+            continue
+        raw_txt = file_raw_texts[doc.filename]
+        for label, pattern in LEGACY_STANDARD_PATTERNS:
+            if pattern.search(raw_txt):
+                legacy_files.add(doc.filename)
+                legacy_hits.append(f"{doc.filename}: {label}")
+    if legacy_hits:
+        findings.append(
+            DeterministicFinding(
+                check_id="DET-STD-LEGACY",
+                category="annex_ii_structure",
+                severity="medium",
+                title=f"Superseded Directive / Standard References Detected ({len(legacy_hits)})",
+                detail=(
+                    f"Outdated regulatory/standard citations found: {'; '.join(legacy_hits[:6])}. "
+                    f"Update to current state-of-the-art EU MDR harmonized standards."
+                ),
+                source_files=sorted(legacy_files)[:8],
+            )
+        )
 
     # 2. Annex II & III Structural Coverage
     for dom in ANNEX_II_DOMAINS:
@@ -147,7 +284,7 @@ def run_deterministic_checks(
                 )
             )
 
-    # 4. Tabular ISO 14971 FMEA Integrity Check (for any uploaded .xlsx/.csv FMEA)
+    # 4. Tabular ISO 14971 FMEA Integrity & Cross-File Verification Link Check
     for doc in documents:
         if doc.file_type in {"xlsx", "csv"} and doc.filename in raw_files:
             rows = parse_fmea_spreadsheet(doc.filename, raw_files[doc.filename])
@@ -199,42 +336,147 @@ def run_deterministic_checks(
                     )
                 )
 
-    # 5. SOUP Dependency Diff (if requirements.txt / pyproject.toml / package.json / Package.resolved is included)
-    non_dep_text = "\n".join(
-        file_texts[d.filename] for d in documents if d.file_type != "dependency"
-    )
-    for doc in documents:
-        if doc.file_type == "dependency" and doc.filename in raw_files:
-            pkgs = extract_dependencies_from_manifest(doc.filename, raw_files[doc.filename])
-            if pkgs:
-                undocumented: list[str] = []
-                for p in pkgs:
-                    # Match package names as whole tokens (allowing - / _ equivalence)
-                    pattern = r"[-_]".join(re.escape(part) for part in re.split(r"[-_]+", p.lower()))
-                    if not re.search(rf"(?<![a-z0-9_-]){pattern}(?![a-z0-9_-])", non_dep_text):
-                        undocumented.append(p)
-                if undocumented:
-                    sample = ", ".join(undocumented[:12])
-                    more = f" (+{len(undocumented) - 12} more)" if len(undocumented) > 12 else ""
+            # DET-FMEA-04: Verify non-blank FMEA verification references exist in another dossier file
+            if len(documents) >= 2:
+                other_text = "\n".join(
+                    txt for fname, txt in file_texts.items() if fname != doc.filename
+                )
+                broken_refs: list[str] = []
+                for r in rows:
+                    if not r.verification_ref.strip():
+                        continue
+                    tokens = _extract_verification_tokens(r.verification_ref)
+                    if not tokens:
+                        continue
+                    missing_tokens = [
+                        tok
+                        for tok in tokens
+                        if not re.search(rf"(?<![a-z0-9_-]){re.escape(tok.lower())}(?![a-z0-9_-])", other_text)
+                    ]
+                    if missing_tokens:
+                        broken_refs.append(f"{r.hazard_id}->{','.join(missing_tokens)}")
+                if broken_refs:
                     findings.append(
                         DeterministicFinding(
-                            check_id="DET-SOUP-01",
-                            category="soup_tracking",
-                            severity="high",
-                            title=f"{len(undocumented)}/{len(pkgs)} Third-Party Packages Undocumented as SOUP",
+                            check_id="DET-FMEA-04",
+                            category="fmea_integrity",
+                            severity="medium",
+                            title=f"{len(broken_refs)} FMEA Verification Reference(s) Not Found in Other Dossier Files",
                             detail=(
-                                f"Packages declared in {doc.filename} do not appear in any technical "
-                                f"documentation file: {sample}{more}. IEC 62304 Cl. 5.3.3 / GSPR 17.2 requires "
-                                f"a complete SOUP inventory with version & anomaly review."
+                                f"Verification reference(s) cited in {doc.filename} could not be located in any "
+                                f"other uploaded document: {', '.join(broken_refs[:8])}. Provide the linked V&V "
+                                f"protocol/report per ISO 14971 Cl. 7.2."
                             ),
                             source_files=[doc.filename],
                         )
                     )
 
+    # 5. SOUP Dependency Diff, Version Pinning & Optional OSV CVE Check
+    non_dep_text = "\n".join(
+        file_texts[d.filename] for d in documents if d.file_type != "dependency"
+    )
+    osv_targets: list[tuple[str, str, str]] = []
+    manifest_files: list[str] = []
+    for doc in documents:
+        if doc.file_type == "dependency" and doc.filename in raw_files:
+            specs = extract_dependency_specs_from_manifest(doc.filename, raw_files[doc.filename])
+            if not specs:
+                continue
+            manifest_files.append(doc.filename)
+            pkgs = [name for name, _, _ in specs]
+            undocumented: list[str] = []
+            unpinned: list[str] = []
+            eco = _manifest_osv_ecosystem(doc.filename)
+            for name, ver, pinned in specs:
+                pattern = r"[-_]".join(re.escape(part) for part in re.split(r"[-_]+", name.lower()))
+                if not re.search(rf"(?<![a-z0-9_-]){pattern}(?![a-z0-9_-])", non_dep_text):
+                    undocumented.append(name)
+                if not pinned:
+                    unpinned.append(f"{name}{ver}" if ver else name)
+                elif eco and ver:
+                    osv_targets.append((eco, name, ver))
+
+            if undocumented:
+                sample = ", ".join(undocumented[:12])
+                more = f" (+{len(undocumented) - 12} more)" if len(undocumented) > 12 else ""
+                findings.append(
+                    DeterministicFinding(
+                        check_id="DET-SOUP-01",
+                        category="soup_tracking",
+                        severity="high",
+                        title=f"{len(undocumented)}/{len(pkgs)} Third-Party Packages Undocumented as SOUP",
+                        detail=(
+                            f"Packages declared in {doc.filename} do not appear in any technical "
+                            f"documentation file: {sample}{more}. IEC 62304 Cl. 5.3.3 / GSPR 17.2 requires "
+                            f"a complete SOUP inventory with version & anomaly review."
+                        ),
+                        source_files=[doc.filename],
+                    )
+                )
+            if unpinned:
+                sample = ", ".join(unpinned[:12])
+                more = f" (+{len(unpinned) - 12} more)" if len(unpinned) > 12 else ""
+                findings.append(
+                    DeterministicFinding(
+                        check_id="DET-SOUP-02",
+                        category="soup_tracking",
+                        severity="medium",
+                        title=f"{len(unpinned)}/{len(pkgs)} SOUP Dependencies Lack Exact Version Pinning",
+                        detail=(
+                            f"Unpinned dependencies in {doc.filename}: {sample}{more}. "
+                            f"IEC 62304 Cl. 5.3.3 / Cl. 8.1.2 requires exact SOUP version identification "
+                            f"for reproducible builds and anomaly tracking."
+                        ),
+                        source_files=[doc.filename],
+                    )
+                )
+
+    if check_cves and osv_targets:
+        query_fn = osv_query_fn or query_osv_vulnerabilities
+        try:
+            vulns = query_fn(osv_targets)
+            if vulns:
+                formatted = [f"{name}=={ver} ({', '.join(ids[:3])})" for name, ver, ids in vulns[:10]]
+                findings.append(
+                    DeterministicFinding(
+                        check_id="DET-SOUP-CVE",
+                        category="soup_tracking",
+                        severity="high",
+                        title=f"{len(vulns)} Pinned SOUP Package(s) Have Known OSV Vulnerabilities",
+                        detail=(
+                            f"Known security advisories detected via OSV.dev: {'; '.join(formatted)}. "
+                            f"Document vulnerability disposition/patching per GSPR 17.4 & MDCG 2019-16."
+                        ),
+                        source_files=manifest_files,
+                    )
+                )
+            else:
+                findings.append(
+                    DeterministicFinding(
+                        check_id="DET-SOUP-CVE-OK",
+                        category="soup_tracking",
+                        severity="info",
+                        title=f"OSV Vulnerability Scan Clean ({len(osv_targets)} Pinned SOUP Packages)",
+                        detail="Zero known OSV.dev advisories found for pinned manifest dependencies.",
+                        source_files=manifest_files,
+                    )
+                )
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            findings.append(
+                DeterministicFinding(
+                    check_id="DET-SOUP-CVE-ERR",
+                    category="soup_tracking",
+                    severity="info",
+                    title="OSV.dev Vulnerability Scan Skipped (Network Unavailable)",
+                    detail=f"Could not query OSV.dev for {len(osv_targets)} pinned package(s): {exc}",
+                    source_files=manifest_files,
+                )
+            )
+
     # 6. Cross-Document Engineering ID Traceability Check
     id_to_files: dict[str, set[str]] = defaultdict(set)
     for doc in documents:
-        raw_text = "\n".join(p.text for p in doc.pages)
+        raw_text = file_raw_texts[doc.filename]
         for match in TRACE_ID_RE.findall(raw_text):
             id_to_files[match.upper()].add(doc.filename)
 

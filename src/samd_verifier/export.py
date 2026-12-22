@@ -125,6 +125,25 @@ def export_docx_bytes(report: AuditReport) -> bytes:
             for a in req.recommended_actions:
                 doc.add_paragraph(a, style="List Bullet")
 
+    # 4. Cross-Document Consistency Findings (when present)
+    if report.cross_document_findings:
+        doc.add_heading("4. Cross-Document Consistency & Contradiction Check", level=1)
+        x_table = doc.add_table(rows=1, cols=4)
+        x_table.style = "Table Grid"
+        for i, h in enumerate(["ID", "Severity", "Inconsistency", "Detail & Action"]):
+            x_table.rows[0].cells[i].text = h
+        for xf in report.cross_document_findings:
+            row = x_table.add_row().cells
+            row[0].text = xf.finding_id
+            row[1].text = xf.severity.upper()
+            row[2].text = xf.title
+            detail_parts = [xf.detail]
+            if xf.conflicting_sources:
+                detail_parts.append(f"Sources: {', '.join(xf.conflicting_sources)}")
+            if xf.recommended_action:
+                detail_parts.append(f"Action: {xf.recommended_action}")
+            row[3].text = "\n".join(detail_parts)
+
     # Disclaimer
     doc.add_paragraph()
     disc = doc.add_paragraph(
@@ -207,7 +226,27 @@ def export_xlsx_bytes(report: AuditReport) -> bytes:
         ws2.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = width
     ws2.freeze_panes = "A2"
 
-    # Sheet 3: Dossier Files
+    # Sheet 3: Cross-Document Consistency (when present)
+    if report.cross_document_findings:
+        ws_x = wb.create_sheet("Cross-Doc Consistency")
+        ws_x.append(["ID", "Severity", "Title", "Detail", "Conflicting Sources", "Recommended Action"])
+        for cell in ws_x[1]:
+            cell.fill = header_fill
+            cell.font = header_font
+        for xf in report.cross_document_findings:
+            ws_x.append([
+                xf.finding_id,
+                xf.severity.upper(),
+                xf.title,
+                xf.detail,
+                ", ".join(xf.conflicting_sources),
+                xf.recommended_action,
+            ])
+        for idx, width in enumerate([12, 12, 36, 52, 28, 40], start=1):
+            ws_x.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = width
+        ws_x.freeze_panes = "A2"
+
+    # Sheet 4: Dossier Files
     ws3 = wb.create_sheet("Dossier Inventory")
     ws3.append(["Filename", "Type", "Pages", "Extracted Chars", "Scanned Page Warnings"])
     for cell in ws3[1]:

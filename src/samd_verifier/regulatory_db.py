@@ -43,7 +43,80 @@ MDCG_METADATA: dict[str, dict[str, Any]] = {
         "short_title": "MDCG 2018-1",
         "interprets": ["mdr_art_27", "mdr_annex_vi"],
     },
+    "mdcg_2020_5": {
+        "title": "MDCG 2020-5 — Clinical Evaluation — Equivalence: A Guide for Manufacturers and Notified Bodies",
+        "short_title": "MDCG 2020-5",
+        "interprets": ["mdr_art_61", "mdr_annex_xiv"],
+    },
+    "mdcg_2025_6": {
+        "title": "MDCG 2025-6 (AIB 2025-1) — FAQ on Interplay between EU MDR/IVDR and EU AI Act",
+        "short_title": "MDCG 2025-6",
+        "interprets": ["mdr_art_51", "mdr_annex_ii", "mdr_annex_viii_rule_11", "ai_act_art_6", "ai_act_art_11"],
+    },
 }
+
+# Structured public regulatory references for key EU guidance / implementing regulations
+# not bundled as local PDFs (automatically superseded if a matching PDF is added to data/regulations/mdcg/).
+SUPPLEMENTAL_EU_REFERENCES: list[dict[str, Any]] = [
+    {
+        "id": "guidance_mdcg_2020_5",
+        "doc_type": "guidance",
+        "source_doc": "MDCG 2020-5",
+        "number": "MDCG 2020-5",
+        "title": "MDCG 2020-5 — Clinical Evaluation — Equivalence: A Guide for Manufacturers and Notified Bodies",
+        "breadcrumb": "MDCG Guidance > MDCG 2020-5",
+        "text": (
+            "Official MDCG guidance on demonstrating clinical, technical, and biological equivalence under EU MDR "
+            "Article 61 and Annex XIV Section 3. Requires side-by-side justification that any differences between "
+            "the subject device and equivalent device have no clinically significant impact on safety or performance, "
+            "along with sufficient contractual/technical access to data for the claimed equivalent device "
+            "(critical when relying on predecessor, predicate, or open-source software clinical data)."
+        ),
+        "interprets": ["mdr_art_61", "mdr_annex_xiv"],
+    },
+    {
+        "id": "guidance_mdcg_2025_6",
+        "doc_type": "guidance",
+        "source_doc": "MDCG 2025-6",
+        "number": "MDCG 2025-6",
+        "title": "MDCG 2025-6 (AIB 2025-1) — FAQ on Interplay between EU MDR/IVDR and EU AI Act",
+        "breadcrumb": "MDCG Guidance > MDCG 2025-6",
+        "text": (
+            "Joint MDCG / EU AI Board FAQ clarifying dual compliance for Medical Device Artificial Intelligence (MDAI). "
+            "AI-enabled medical devices requiring third-party Notified Body conformity assessment under MDR (typically "
+            "Class IIa, IIb, III under Rule 11) qualify as High-Risk AI Systems under AI Act Article 6(1). "
+            "Manufacturers integrate AI Act requirements—data governance (Art. 10), Annex IV technical documentation "
+            "(Art. 11), automatic logging (Art. 12), transparency (Art. 13), human oversight (Art. 14), and accuracy, "
+            "robustness & cybersecurity (Art. 15)—directly into their single MDR Annex II/III technical file and ISO 13485 QMS."
+        ),
+        "interprets": [
+            "mdr_art_51",
+            "mdr_annex_ii",
+            "mdr_annex_viii_rule_11",
+            "ai_act_art_6",
+            "ai_act_art_10",
+            "ai_act_art_11",
+            "ai_act_art_14",
+            "ai_act_art_15",
+        ],
+    },
+    {
+        "id": "eu_reg_2021_2226",
+        "doc_type": "implementing_reg",
+        "source_doc": "Reg. (EU) 2021/2226",
+        "number": "Reg. (EU) 2021/2226",
+        "title": "Commission Implementing Regulation (EU) 2021/2226 — Electronic Instructions for Use (eIFU)",
+        "breadcrumb": "EU Implementing Regulations > Reg. (EU) 2021/2226 (eIFU)",
+        "text": (
+            "EU implementing regulation establishing conditions under which Instructions for Use (IFU) may be "
+            "provided in electronic form (eIFU) rather than paper under EU MDR 2017/745 Annex I GSPR 23.1(f). "
+            "Covers eligibility (including software covered by MDR where eIFU is provided through the software itself), "
+            "documented risk assessment of electronic delivery, website availability & version retention, "
+            "paper-copy request procedure within 7 calendar days, and applicable EU Member State language requirements."
+        ),
+        "interprets": ["mdr_gspr_23_1", "mdr_gspr_23_4"],
+    },
+]
 
 # Original, non-verbatim objective-evidence checklists for key SaMD harmonized standards.
 # Intentionally avoids copyrighted ISO/IEC full text while preserving accurate clause-to-MDR crosswalks.
@@ -227,6 +300,21 @@ class RegulatoryDB:
             for target_id in item["supports"]:
                 edges.add((item["id"], target_id, "SUPPORTS_PRESUMPTION"))
 
+        existing_ids = {n[0] for n in nodes}
+        for ref in SUPPLEMENTAL_EU_REFERENCES:
+            if ref["id"] not in existing_ids:
+                nodes.append((
+                    ref["id"],
+                    ref["doc_type"],
+                    ref["source_doc"],
+                    ref["number"],
+                    ref["title"],
+                    ref["breadcrumb"],
+                    ref["text"],
+                ))
+            for target_id in ref.get("interprets", []):
+                edges.add((ref["id"], target_id, "INTERPRETS"))
+
         valid_ids = {n[0] for n in nodes}
         clean_edges = [e for e in edges if e[0] in valid_ids and e[1] in valid_ids and e[0] != e[1]]
 
@@ -369,10 +457,31 @@ class RegulatoryDB:
             for m in ARTICLE_REF_RE.finditer(full_text):
                 edges.add((node_id, f"ai_act_art_{m.group(1)}", "REFERENCES"))
 
+        for div in soup.find_all("div", id=re.compile(rf"^anx_{ROMAN_RE}$")):
+            roman = div.get("id", "").split("_")[1]
+            annex_id = f"ai_act_annex_{roman.lower()}"
+            heading_el = div.find(["p", "div"], class_=re.compile(r"doc-ti|oj-doc-ti|ti-section"))
+            annex_title = _clean_ws(heading_el.get_text(" ")) if heading_el else f"Annex {roman}"
+            raw_text = "\n".join(
+                _clean_ws(p.get_text(" ")) for p in div.find_all(["p", "td", "li"]) if _clean_ws(p.get_text(" "))
+            ) or _clean_ws(div.get_text(" "))
+            if len(raw_text) < 30:
+                continue
+            nodes.append((
+                annex_id,
+                "ai_act",
+                "EU AI Act 2024/1689",
+                f"AI Act Annex {roman}",
+                f"EU AI Act Annex {roman}: {annex_title[:120]}",
+                f"EU AI Act 2024/1689 > Annex {roman}",
+                raw_text[:8000],
+            ))
+
         for ai_art, mdr_target in [
             ("ai_act_art_6", "mdr_annex_viii_rule_11"),
             ("ai_act_art_9", "mdr_gspr_3"),
             ("ai_act_art_11", "mdr_annex_ii"),
+            ("ai_act_annex_iv", "mdr_annex_ii"),
             ("ai_act_art_15", "mdr_gspr_17_4"),
         ]:
             edges.add((ai_art, mdr_target, "INTERPRETS"))
@@ -668,12 +777,23 @@ class RegulatoryDB:
 
         # 1. EU AI Act references (do not fall through to EU MDR)
         if "ai act" in low or "2024/1689" in low:
+            m_ai_anx = re.search(rf"\bannex\s+({ROMAN_RE})\b", clean, re.IGNORECASE)
+            if m_ai_anx:
+                node = self.get_node(f"ai_act_annex_{m_ai_anx.group(1).lower()}")
+                if node:
+                    return True, node["title"]
+                return False, ""
             m_ai = re.search(r"\bart(?:icle|\.)?\s*(\d{1,3})\b", low)
             if m_ai:
                 node = self.get_node(f"ai_act_art_{m_ai.group(1)}")
                 if node:
                     return True, node["title"]
             return False, ""
+
+        # 1b. Commission Implementing Regulation (EU) 2021/2226 (eIFU)
+        if "2021/2226" in low:
+            node = self.get_node("eu_reg_2021_2226")
+            return (True, node["title"]) if node else (False, "")
 
         # 2. Harmonized SaMD standard checklists with clause-range validation
         if "14971" in low:

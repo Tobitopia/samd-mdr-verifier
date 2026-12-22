@@ -445,37 +445,94 @@ class DossierIndex:
                 break
         return selected
 
+    def build_dossier_map(self, max_files: int = 30) -> str:
+        """Build a compact table-of-contents of all ingested dossier files for targeted lookups."""
+        lines: list[str] = []
+        for doc in self.documents[:max_files]:
+            preview = ""
+            for page in doc.pages:
+                for raw_ln in page.text.splitlines():
+                    cleaned = re.sub(r"\s+", " ", raw_ln).strip()
+                    if len(cleaned) >= 8:
+                        preview = cleaned[:110]
+                        break
+                if preview:
+                    break
+            suffix = f" — {preview}" if preview else ""
+            lines.append(f"- {doc.filename} ({doc.file_type}, {doc.page_count}p){suffix}")
+        if len(self.documents) > max_files:
+            lines.append(f"- ... (+{len(self.documents) - max_files} additional files)")
+        return "\n".join(lines)
+
     def close(self) -> None:
         self._conn.close()
 
 
-def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[str]:
-    """Extract third-party software package names (SOUP candidates) from common manifests."""
+def _parse_pep508_spec(spec: str) -> Optional[tuple[str, str, bool]]:
+    """Parse a single PEP 508 / requirements.txt dependency into (name, version, is_pinned)."""
+    cleaned = spec.split(";", 1)[0].strip()
+    if not cleaned:
+        return None
+    if "@" in cleaned:
+        pkg = re.split(r"[\s\[@]", cleaned)[0].strip()
+        return (pkg, cleaned.split("@", 1)[1].strip(), True) if pkg else None
+    m_exact = re.match(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?\s*==\s*([^\s,;#]+)", cleaned)
+    if m_exact:
+        ver = m_exact.group(2).strip()
+        return (m_exact.group(1), ver, "*" not in ver)
+    pkg = re.split(r"[=<>!~;\[\s]", cleaned)[0].strip()
+    if not pkg:
+        return None
+    ver_spec = cleaned[len(pkg) :].strip()
+    return (pkg, ver_spec, False)
+
+
+def _is_npm_exact_pin(ver: str) -> bool:
+    v = ver.strip()
+    if not v or v.lower() in {"latest", "next", "*"}:
+        return False
+    return bool(re.match(r"^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$", v))
+
+
+def extract_dependency_specs_from_manifest(
+    filename: str, raw_bytes: bytes
+) -> list[tuple[str, str, bool]]:
+    """Extract (package_name, version_or_spec, is_pinned) tuples from common dependency manifests."""
     lower = Path(filename).name.lower()
     text = raw_bytes.decode("utf-8", errors="replace")
-    pkgs: list[str] = []
+    specs: dict[str, tuple[str, str, bool]] = {}
+
+    def _add(name: str, version: str, pinned: bool) -> None:
+        key = name.lower()
+        if key not in specs or (pinned and not specs[key][2]):
+            specs[key] = (name, version, pinned)
 
     if lower == "requirements.txt":
         for line in text.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or line.startswith("-"):
+            line = line.split("#", 1)[0].strip()
+            if not line or line.startswith("-"):
                 continue
-            pkg = re.split(r"[=<>!~;\[\s]", line)[0].strip()
-            if pkg:
-                pkgs.append(pkg)
+            parsed = _parse_pep508_spec(line)
+            if parsed:
+                _add(*parsed)
     elif lower == "pyproject.toml":
         try:
             data = tomllib.loads(text)
             for spec in data.get("project", {}).get("dependencies", []):
                 if isinstance(spec, str):
-                    pkg = re.split(r"[=<>!~;\[\s]", spec.strip())[0].strip()
-                    if pkg:
-                        pkgs.append(pkg)
+                    parsed = _parse_pep508_spec(spec)
+                    if parsed:
+                        _add(*parsed)
             poetry_deps = data.get("tool", {}).get("poetry", {}).get("dependencies", {})
             if isinstance(poetry_deps, dict):
-                for name in poetry_deps:
-                    if str(name).lower() != "python":
-                        pkgs.append(str(name))
+                for name, raw_ver in poetry_deps.items():
+                    if str(name).lower() == "python":
+                        continue
+                    ver_str = (
+                        raw_ver.get("version", "") if isinstance(raw_ver, dict) else str(raw_ver)
+                    ).strip()
+                    exact = bool(re.match(r"^=?\d+\.\d+(?:\.\d+)?(?:[-+A-Za-z0-9.]+)?$", ver_str))
+                    _add(str(name), ver_str.lstrip("="), exact)
         except tomllib.TOMLDecodeError:
             pass
     elif lower == "package.json":
@@ -484,7 +541,9 @@ def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[
             for key in ("dependencies", "peerDependencies"):
                 deps = data.get(key, {})
                 if isinstance(deps, dict):
-                    pkgs.extend(deps.keys())
+                    for name, raw_ver in deps.items():
+                        ver_str = str(raw_ver).strip()
+                        _add(str(name), ver_str, _is_npm_exact_pin(ver_str))
         except json.JSONDecodeError:
             pass
     elif lower == "package.resolved":
@@ -493,9 +552,16 @@ def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[
             pins = data.get("pins") or data.get("object", {}).get("pins", [])
             for pin in pins:
                 name = pin.get("identity") or pin.get("package")
+                state = pin.get("state", {}) if isinstance(pin.get("state"), dict) else {}
+                ver = str(state.get("version") or state.get("revision") or "").strip()
                 if name:
-                    pkgs.append(str(name))
+                    _add(str(name), ver, bool(ver))
         except json.JSONDecodeError:
             pass
 
-    return sorted(set(pkgs), key=str.lower)
+    return sorted(specs.values(), key=lambda item: item[0].lower())
+
+
+def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[str]:
+    """Extract third-party software package names (SOUP candidates) from common manifests."""
+    return [name for name, _, _ in extract_dependency_specs_from_manifest(filename, raw_bytes)]

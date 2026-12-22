@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -10,8 +11,10 @@ from rich.table import Table
 from samd_verifier.auditor import SaMDAuditor
 from samd_verifier.config import settings
 from samd_verifier.deterministic import run_deterministic_checks
+from samd_verifier.diff import diff_audit_reports
 from samd_verifier.export import save_report_artifacts
 from samd_verifier.ingestion import load_dossier_from_directory
+from samd_verifier.models import AuditReport
 from samd_verifier.regulatory_db import RegulatoryDB
 
 app = typer.Typer(
@@ -62,22 +65,116 @@ def check_deterministic(
         settings.sample_dossier_dir,
         help="Folder containing SaMD technical documentation files (PDF, DOCX, XLSX, MD, manifests).",
     ),
+    fail_on: Optional[str] = typer.Option(
+        None,
+        "--fail-on",
+        help="Exit non-zero (code 1) for CI gates if findings at or above this severity exist: 'high' or 'medium'.",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Output machine-readable JSON instead of Rich tables.",
+    ),
+    check_cves: bool = typer.Option(
+        False,
+        "--check-cves",
+        help="Opt-in: query OSV.dev batch API for known vulnerabilities in pinned SOUP packages.",
+    ),
 ) -> None:
     """Run zero-LLM deterministic structural, FMEA, SOUP, and traceability checks ($0.00)."""
+    fail_level = fail_on.lower().strip() if fail_on else None
+    if fail_level not in {None, "high", "medium"}:
+        console.print("[red]Invalid --fail-on value. Use 'high' or 'medium'.[/red]")
+        raise typer.Exit(code=2)
+
     docs, raw_map = load_dossier_from_directory(dossier_dir)
-    findings, fmea_rows = run_deterministic_checks(docs, raw_map)
-    console.print(
-        f"[bold]Parsed {len(docs)} files ({sum(d.page_count for d in docs)} pages, "
-        f"{len(fmea_rows)} FMEA rows)[/bold]"
-    )
-    table = Table(title="Deterministic Pre-Audit Findings")
-    table.add_column("ID", style="cyan")
-    table.add_column("Severity")
-    table.add_column("Finding")
-    for f in findings:
-        color = {"high": "red", "medium": "yellow", "info": "green"}[f.severity]
-        table.add_row(f.check_id, f"[{color}]{f.severity.upper()}[/{color}]", f.title)
-    console.print(table)
+    findings, fmea_rows = run_deterministic_checks(docs, raw_map, check_cves=check_cves)
+
+    failing_severities = {"high"} if fail_level == "high" else {"high", "medium"} if fail_level == "medium" else set()
+    failed = any(f.severity in failing_severities for f in findings)
+
+    if json_output:
+        payload = {
+            "dossier_dir": str(dossier_dir),
+            "file_count": len(docs),
+            "total_pages": sum(d.page_count for d in docs),
+            "fmea_rows_parsed": len(fmea_rows),
+            "passed": not failed,
+            "findings": [f.model_dump() for f in findings],
+        }
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        console.print(
+            f"[bold]Parsed {len(docs)} files ({sum(d.page_count for d in docs)} pages, "
+            f"{len(fmea_rows)} FMEA rows)[/bold]"
+        )
+        table = Table(title="Deterministic Pre-Audit Findings")
+        table.add_column("ID", style="cyan")
+        table.add_column("Severity")
+        table.add_column("Finding")
+        for f in findings:
+            color = {"high": "red", "medium": "yellow", "info": "green"}[f.severity]
+            table.add_row(f.check_id, f"[{color}]{f.severity.upper()}[/{color}]", f.title)
+        console.print(table)
+
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command("diff")
+def diff_reports(
+    old_report: Path = typer.Argument(..., help="Baseline AuditReport JSON file."),
+    new_report: Path = typer.Argument(..., help="Updated AuditReport JSON file."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON diff."),
+    fail_on_regression: bool = typer.Option(
+        False,
+        "--fail-on-regression",
+        help="Exit with code 1 if any requirement regressed or new deterministic blockers appeared.",
+    ),
+) -> None:
+    """Compare two AuditReport JSON files to track closed gaps and compliance regressions ($0.00)."""
+    old = AuditReport.model_validate_json(old_report.read_text(encoding="utf-8"))
+    new = AuditReport.model_validate_json(new_report.read_text(encoding="utf-8"))
+    result = diff_audit_reports(old, new)
+
+    if json_output:
+        typer.echo(json.dumps(result, indent=2))
+    else:
+        deltas = result["summary_deltas"]
+        console.print(
+            f"[bold]Audit Diff:[/bold] {old.dossier_name} ({old.generated_at}) → "
+            f"{new.dossier_name} ({new.generated_at})"
+        )
+        console.print(
+            f"  Covered: {deltas['covered']:+d} | Partial Gap: {deltas['partial_gap']:+d} | "
+            f"Missing: {deltas['missing']:+d} | Verified Quotes: {deltas['verified_quotes']:+d}"
+        )
+        reqs = result["requirements"]
+        if reqs["improved"] or reqs["regressed"] or reqs["added"] or reqs["removed"]:
+            table = Table(title="Requirement Status Changes")
+            table.add_column("Req ID", style="cyan")
+            table.add_column("Change")
+            table.add_column("Requirement")
+            for item in reqs["improved"]:
+                table.add_row(item["requirement_id"], f"[green]{item['from']} → {item['to']}[/green]", item["title"])
+            for item in reqs["regressed"]:
+                table.add_row(item["requirement_id"], f"[red]{item['from']} → {item['to']}[/red]", item["title"])
+            for item in reqs["added"]:
+                table.add_row(item["requirement_id"], f"[cyan]+ added ({item['status']})[/cyan]", item["title"])
+            for item in reqs["removed"]:
+                table.add_row(item["requirement_id"], f"[yellow]- removed ({item['status']})[/yellow]", item["title"])
+            console.print(table)
+        else:
+            console.print("  [dim]No requirement status changes.[/dim]")
+
+        det = result["deterministic_blockers"]
+        console.print(
+            f"  Deterministic Blockers: [green]{len(det['resolved'])} resolved[/green], "
+            f"[red]{len(det['new'])} new[/red], {det['persisting_count']} persisting"
+        )
+
+    if fail_on_regression and result["has_regressions"]:
+        raise typer.Exit(code=1)
 
 
 @app.command("audit")
