@@ -78,14 +78,14 @@ def test_fmea_unacceptable_regression_and_merged_cells() -> None:
     assert normalize_residual_acceptability("Acceptable (AFAP)") == "Acceptable"
     assert normalize_residual_acceptability("") == "Unspecified"
 
-    # Build a real .xlsx workbook with merged cells, blank mitigation, and an Unacceptable row
+    # Build a real .xlsx workbook with multi-row merged cells, blank mitigation, and an Unacceptable row
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Software FMEA"
     ws.append(["Hazard ID", "Failure Mode / Hazard", "Harm", "Risk Mitigation", "Verification", "Residual Risk"])
     ws.append(["HAZ-001", "Insulin overdose calculation", "Severe hypoglycemia", "Dose cap limit", "TC-01", "Acceptable"])
-    ws.append(["HAZ-002", "Dropped CGM packet", "Delayed bolus", "", "", "Unacceptable"])
-    ws.merge_cells("B2:B2")  # valid cell range
+    ws.append(["HAZ-002", None, "Delayed bolus", "", "", "Unacceptable"])
+    ws.merge_cells("B2:B3")  # multi-row merged hazard propagated downward to row 3
     buf = io.BytesIO()
     wb.save(buf)
     xlsx_bytes = buf.getvalue()
@@ -96,7 +96,7 @@ def test_fmea_unacceptable_regression_and_merged_cells() -> None:
     assert rows[0].hazard == "Insulin overdose calculation"
     assert rows[0].residual_acceptability == "Acceptable"
     assert rows[1].hazard_id == "HAZ-002"
-    assert rows[1].hazard == "Dropped CGM packet"
+    assert rows[1].hazard == "Insulin overdose calculation"
     assert rows[1].residual_acceptability == "Unacceptable"
     # Must NOT fabricate default mitigation or verification
     assert rows[1].mitigation == ""
