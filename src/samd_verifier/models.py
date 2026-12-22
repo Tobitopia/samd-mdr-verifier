@@ -99,6 +99,17 @@ class RequirementEvaluation(BaseModel):
     retrieved_pages: list[str] = Field(default_factory=list)
 
 
+class CrossDocumentFinding(BaseModel):
+    """Inter-document contradiction or systemic mismatch detected across the full dossier."""
+
+    finding_id: str
+    severity: Literal["high", "medium", "info"]
+    title: str
+    detail: str
+    conflicting_sources: list[str] = Field(default_factory=list)
+    recommended_action: str = ""
+
+
 class TokenUsage(BaseModel):
     """Transparent LLM token and cost tracking."""
 
@@ -120,6 +131,7 @@ class AuditReport(BaseModel):
     documents: list[ParsedDocument] = Field(default_factory=list)
     deterministic_findings: list[DeterministicFinding] = Field(default_factory=list)
     requirements: list[RequirementEvaluation] = Field(default_factory=list)
+    cross_document_findings: list[CrossDocumentFinding] = Field(default_factory=list)
     usage: Optional[TokenUsage] = None
 
     # Grounding & summary metrics

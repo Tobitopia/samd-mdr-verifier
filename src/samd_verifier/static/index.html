@@ -614,6 +614,32 @@
       justify-content: flex-end;
       gap: 8px;
     }
+    /* Compact 3-Step Verification Pipeline Strip */
+    .pipeline-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .pipeline-step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.45;
+    }
+    .pipeline-step strong {
+      display: block;
+      font-size: 12.5px;
+      color: var(--ink);
+      margin-bottom: 2px;
+    }
+    @media (max-width: 900px) {
+      .pipeline-strip { grid-template-columns: 1fr; }
+    }
+
     .spinner {
       width: 14px;
       height: 14px;
@@ -677,10 +703,26 @@
       </div>
     </section>
 
+    <!-- Compact 3-Layer Method Strip -->
+    <section class="pipeline-strip" id="pipelineStrip" aria-label="Verification architecture">
+      <div class="pipeline-step">
+        <strong>1. Pure-Python Gate ($0.00)</strong>
+        FMEA risks &amp; cross-file test links, SOUP diff &amp; version pinning, draft/legacy-standard linter.
+      </div>
+      <div class="pipeline-step">
+        <strong>2. Grounded AI + Bounded Lookup</strong>
+        SQLite EU MDR / AI Act DB, targeted page lookup, conditional AI Act checks, Layer-1 status cap.
+      </div>
+      <div class="pipeline-step">
+        <strong>3. Programmatic Proof &amp; Cross-Check</strong>
+        Verifies every quote in PDF text &amp; every citation in SQLite, then flags inter-document contradictions.
+      </div>
+    </section>
+
     <!-- TAB 1: EU MDR Gap Matrix & Split-Screen Source Proof -->
     <section id="view-matrix">
       <div id="matrixEmptyNotice" class="notice hidden" style="margin-bottom: 18px;">
-        No AI requirement assessments have been run for this dossier yet. Click <strong>Run Live AI Audit</strong> above to evaluate the 12 EU MDR SaMD requirements with programmatic quote verification, or inspect the instant <strong>Deterministic Checks</strong> tab ($0.00).
+        No AI requirement assessments have been run for this dossier yet. Click <strong>Run Live AI Audit</strong> above to evaluate the applicable EU MDR requirements with programmatic quote verification, or inspect the instant <strong>Deterministic Checks</strong> tab ($0.00).
       </div>
 
       <div id="matrixContent">
@@ -764,6 +806,30 @@
             </div>
           </div>
         </div>
+
+        <!-- Cross-Document Consistency Findings (rendered when present) -->
+        <div id="crossDocCard" class="card hidden" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Cross-Document Consistency Check</h2>
+              <p class="card-subtitle">Inter-document contradictions and systemic mismatches detected across requirement assessments, FMEA, and SOUP manifests.</p>
+            </div>
+            <span class="pill pill-info" id="crossDocCountBadge">0 Findings</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:96px;">ID</th>
+                  <th style="width:96px;">Severity</th>
+                  <th style="width:240px;">Inconsistency</th>
+                  <th>Detail &amp; Sources</th>
+                </tr>
+              </thead>
+              <tbody id="crossDocTableBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -798,7 +864,7 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Zero-LLM Deterministic Checks</h2>
-            <p class="card-subtitle">100% reproducible Python checks ($0.00): Annex II/III pillars, EU MDR markers, ISO 14971 FMEA risk integrity, SOUP manifest diff, and ID traceability.</p>
+            <p class="card-subtitle">100% reproducible Python checks ($0.00): Annex II/III pillars, EU MDR markers, ISO 14971 FMEA risks &amp; cross-file test links, SOUP diff &amp; version pinning, draft/legacy-standard linter, and ID traceability.</p>
           </div>
           <span class="pill pill-info" id="detCountBadge">0 Checks</span>
         </div>
@@ -853,6 +919,7 @@
           <option value="rule">Annex VIII Rules</option>
           <option value="definition">Definitions (Art. 2)</option>
           <option value="guidance">MDCG Guidance</option>
+          <option value="implementing_reg">EU Implementing Regs (eIFU)</option>
           <option value="ai_act">EU AI Act (2024/1689)</option>
           <option value="standard_checklist">ISO / IEC Checklists</option>
         </select>
@@ -958,20 +1025,38 @@
 
       document.getElementById('dossierTitle').textContent = r.dossier_name;
       const dbStats = appData.db_stats || {};
+      const aiSignals = appData.ai_indicators || [];
+      const detHigh = (r.deterministic_findings || []).filter(f => f.severity === 'high').length;
       const cleanSource = (r.dossier_source || 'Local Dossier').replace(/^data\/sample_dossier\/tidepool_loop$/, 'Public FDA 510(k) K203689 submission (CC BY-SA 4.0)');
+      const scopeBadge = aiSignals.length
+        ? `<span class="pill pill-partial_gap" title="${esc(aiSignals.join('; '))}">EU AI Act Active · 15 Reqs (ML detected)</span>`
+        : `<span class="pill pill-info">EU MDR Core · 12 Reqs</span>`;
+      const detBadge = detHigh
+        ? `<button class="pill pill-high" style="cursor:pointer; border:none;" onclick="switchTab('deterministic')" title="View deterministic blockers gating Layer 2">${detHigh} Deterministic Blocker${detHigh === 1 ? '' : 's'}</button>`
+        : '';
       document.getElementById('dossierMeta').innerHTML = `
         <span>${esc(cleanSource)}</span>
         <span>&middot;</span>
         <span>${(r.documents || []).length} files (${totalPages} pages)</span>
+        ${scopeBadge}
+        ${detBadge}
       `;
+      const emptyNotice = document.getElementById('matrixEmptyNotice');
+      if (emptyNotice) {
+        const scopeText = aiSignals.length
+          ? `<strong>15 requirements</strong> (12 EU MDR + 3 conditional EU AI Act High-Risk MDAI checks triggered by ${esc(aiSignals[0])})`
+          : `<strong>12 EU MDR SaMD requirements</strong>`;
+        emptyNotice.innerHTML = `No AI requirement assessments have been run for this dossier yet. Click <strong>Run Live AI Audit</strong> above to evaluate ${scopeText} with bounded page lookup, Layer-1 status capping, and cross-document checks — or inspect the instant <strong>Deterministic Checks</strong> tab ($0.00).`;
+      }
       const lawSummaryEl = document.getElementById('lawDbSummary');
       if (lawSummaryEl) {
         lawSummaryEl.innerHTML = `
           <span>Embedded SQLite Library:</span>
           <code>${dbStats.statute || 0} EU MDR Articles</code>
           <code>${dbStats.gspr || 0} Annex I GSPRs</code>
-          <code>${dbStats.ai_act || 0} EU AI Act Articles</code>
-          <code>${dbStats.guidance || 0} MDCG Pages</code>
+          <code>${dbStats.ai_act || 0} EU AI Act Articles &amp; Annexes</code>
+          <code>${dbStats.guidance || 0} MDCG Nodes</code>
+          <code>${dbStats.implementing_reg || 0} Implementing Regs</code>
           <code>${dbStats.standard_checklist || 0} ISO/IEC Checklists</code>
         `;
       }
@@ -1233,6 +1318,29 @@
     }
 
     function renderDeterministic() {
+      const xFindings = appData?.report?.cross_document_findings || [];
+      const xCard = document.getElementById('crossDocCard');
+      if (xCard) {
+        xCard.classList.toggle('hidden', xFindings.length === 0);
+        document.getElementById('crossDocCountBadge').textContent = `${xFindings.length} Finding${xFindings.length === 1 ? '' : 's'}`;
+        document.getElementById('crossDocTableBody').innerHTML = xFindings.map(xf => {
+          const srcs = (xf.conflicting_sources || []).length
+            ? `<div style="margin-top:4px; font-size:12px; color:var(--ink-muted);"><strong>Sources:</strong> ${esc(xf.conflicting_sources.join(', '))}</div>`
+            : '';
+          const act = xf.recommended_action
+            ? `<div style="margin-top:4px; font-size:12px; color:var(--ink-secondary);"><strong>Action:</strong> ${esc(xf.recommended_action)}</div>`
+            : '';
+          return `
+            <tr>
+              <td class="mono">${esc(xf.finding_id)}</td>
+              <td><span class="pill pill-${esc(xf.severity)}">${esc(xf.severity.toUpperCase())}</span></td>
+              <td style="font-weight:500; color:var(--ink);">${esc(xf.title)}</td>
+              <td>${esc(xf.detail)}${srcs}${act}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
       const findings = appData?.report?.deterministic_findings || [];
       document.getElementById('detCountBadge').textContent = `${findings.length} Finding${findings.length === 1 ? '' : 's'}`;
       document.getElementById('detTableBody').innerHTML = findings.map(f => `
@@ -1285,6 +1393,8 @@
       });
       const ctx = document.getElementById('contextBar');
       if (ctx) ctx.classList.toggle('hidden', tab === 'law');
+      const pipe = document.getElementById('pipelineStrip');
+      if (pipe) pipe.classList.toggle('hidden', tab === 'law');
       if (tab === 'law' && !document.getElementById('lawResultList').children.length) {
         searchLaw();
       }

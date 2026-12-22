@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     openai_api_key: Optional[str] = None
     openai_model: str = "gpt-4o-mini"
+    openai_base_url: Optional[str] = None
 
     data_dir: Path = PACKAGE_ROOT / "data"
     regulatory_db_path: Path = PACKAGE_ROOT / "data" / "regulatory.db"

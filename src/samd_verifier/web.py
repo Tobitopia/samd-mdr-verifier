@@ -14,6 +14,11 @@ from samd_verifier.export import export_docx_bytes, export_xlsx_bytes
 from samd_verifier.ingestion import load_dossier_from_directory, parse_document_bytes
 from samd_verifier.models import AuditReport, FMEARow, ParsedDocument
 from samd_verifier.regulatory_db import RegulatoryDB
+from samd_verifier.requirements import (
+    SAMD_EU_AI_ACT_REQUIREMENTS,
+    SAMD_EU_MDR_REQUIREMENTS,
+    detect_ai_ml_indicators,
+)
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -95,10 +100,16 @@ class _AppState:
 
     def to_payload(self) -> dict[str, Any]:
         _db.ensure_built()
+        ai_indicators = detect_ai_ml_indicators(self.documents, self.raw_files)
+        req_total = len(SAMD_EU_MDR_REQUIREMENTS) + (
+            len(SAMD_EU_AI_ACT_REQUIREMENTS) if ai_indicators else 0
+        )
         return {
             "dossier_key": self.dossier_key,
             "model": settings.openai_model,
             "db_stats": _db.stats(),
+            "ai_indicators": ai_indicators,
+            "applicable_requirement_count": req_total,
             "fmea_rows": [r.model_dump() for r in self.fmea_rows],
             "report": self.report.model_dump() if self.report else None,
         }

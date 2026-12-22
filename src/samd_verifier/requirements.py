@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+from samd_verifier.ingestion import extract_dependencies_from_manifest
+from samd_verifier.models import ParsedDocument
 
 
 @dataclass(frozen=True)
@@ -174,3 +178,128 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         ),
     ),
 ]
+
+
+# Conditional EU AI Act (2024/1689) High-Risk MDAI requirements activated only when AI/ML is detected
+SAMD_EU_AI_ACT_REQUIREMENTS: list[SaMDRequirementSpec] = [
+    SaMDRequirementSpec(
+        requirement_id="SAMD-AI-01",
+        title="AI Data Governance, Datasets & Bias Mitigation",
+        category="EU AI Act — High-Risk MDAI",
+        statutory_node_ids=("ai_act_art_10", "guidance_mdcg_2025_6"),
+        mdr_display_refs=("EU AI Act Art. 10", "MDCG 2025-6"),
+        dossier_search_query="training dataset validation dataset test dataset data governance bias demographic representativeness labeling",
+        audit_focus=(
+            "Assess AI Act Article 10 & MDCG 2025-6 data governance for AI-enabled SaMD: separation of training, "
+            "validation, and independent test datasets, clinical representativeness across target subgroups, "
+            "annotation/ground-truth quality controls, and documented bias examination and mitigation."
+        ),
+    ),
+    SaMDRequirementSpec(
+        requirement_id="SAMD-AI-02",
+        title="High-Risk AI Technical Documentation, Logging & Change Control",
+        category="EU AI Act — High-Risk MDAI",
+        statutory_node_ids=("ai_act_art_11", "ai_act_art_12", "ai_act_annex_iv", "guidance_mdcg_2025_6"),
+        mdr_display_refs=("EU AI Act Art. 11", "EU AI Act Art. 12", "AI Act Annex IV", "MDCG 2025-6"),
+        dossier_search_query="model architecture hyperparameter locked adaptive continuous learning change protocol audit log traceability version",
+        audit_focus=(
+            "Verify integrated MDR Annex II + AI Act Annex IV technical documentation (Art. 11) and automatic "
+            "event logging (Art. 12): model architecture and version lineage, locked vs. adaptive learning scope "
+            "and predetermined change control protocol, performance metrics, and runtime traceability logs."
+        ),
+    ),
+    SaMDRequirementSpec(
+        requirement_id="SAMD-AI-03",
+        title="AI Transparency, Explainability & Human Oversight",
+        category="EU AI Act — High-Risk MDAI",
+        statutory_node_ids=("ai_act_art_13", "ai_act_art_14", "guidance_mdcg_2025_6"),
+        mdr_display_refs=("EU AI Act Art. 13", "EU AI Act Art. 14", "MDCG 2025-6"),
+        dossier_search_query="human oversight automation bias clinician override explainability confidence score uncertainty limitations IFU",
+        audit_focus=(
+            "Check AI Act Articles 13–14 & MDCG 2025-6 transparency and human oversight obligations: clear disclosure "
+            "of model limitations, accuracy across subgroups, confidence/uncertainty outputs, safeguards against "
+            "automation bias, and clinician ability to interpret, override, or stop AI-assisted outputs."
+        ),
+    ),
+]
+
+
+AI_ML_DEPENDENCY_PACKAGES: frozenset[str] = frozenset(
+    {
+        "torch",
+        "pytorch",
+        "tensorflow",
+        "keras",
+        "scikit-learn",
+        "sklearn",
+        "onnx",
+        "onnxruntime",
+        "xgboost",
+        "lightgbm",
+        "catboost",
+        "transformers",
+        "diffusers",
+        "ultralytics",
+        "timm",
+        "jax",
+        "openai",
+        "anthropic",
+        "langchain",
+        "mlflow",
+    }
+)
+
+AI_ML_PROSE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("machine learning", re.compile(r"\bmachine\s+learning\b", re.IGNORECASE)),
+    ("deep learning", re.compile(r"\bdeep\s+learning\b", re.IGNORECASE)),
+    ("neural network", re.compile(r"\bneural\s+network(?:s)?\b", re.IGNORECASE)),
+    ("training dataset", re.compile(r"\btraining\s+(?:data|dataset|cohort)\b", re.IGNORECASE)),
+    ("large language model", re.compile(r"\blarge\s+language\s+model(?:s)?\b", re.IGNORECASE)),
+    ("ai/ml model", re.compile(r"\b(?:ai|ml)\s+model(?:s)?\b", re.IGNORECASE)),
+    ("mdai", re.compile(r"\bmdai\b", re.IGNORECASE)),
+    ("gradient boosting / random forest", re.compile(r"\b(?:random\s+forest|gradient\s+boost(?:ing|ed)|convolutional\s+neural)\b", re.IGNORECASE)),
+)
+
+
+def detect_ai_ml_indicators(
+    documents: list[ParsedDocument],
+    raw_files: dict[str, bytes],
+) -> list[str]:
+    """Detect objective AI/ML indicators in dependency manifests or dossier prose.
+
+    Triggers on any recognized ML/AI library in a dependency manifest OR >= 2 distinct
+    AI/ML prose indicators across the dossier so incidental boilerplate mentions do not false-trigger.
+    """
+    indicators: list[str] = []
+
+    for doc in documents:
+        if doc.file_type == "dependency" and doc.filename in raw_files:
+            for pkg in extract_dependencies_from_manifest(doc.filename, raw_files[doc.filename]):
+                norm = pkg.lower().replace("_", "-")
+                if norm in AI_ML_DEPENDENCY_PACKAGES or pkg.lower() in AI_ML_DEPENDENCY_PACKAGES:
+                    indicators.append(f"ML dependency: {pkg} ({doc.filename})")
+
+    full_prose = "\n".join(
+        p.text for doc in documents if doc.file_type != "dependency" for p in doc.pages
+    )
+    prose_hits: list[str] = []
+    for label, pattern in AI_ML_PROSE_PATTERNS:
+        if pattern.search(full_prose):
+            prose_hits.append(f"Prose indicator: {label}")
+
+    if indicators or len(prose_hits) >= 2:
+        indicators.extend(prose_hits)
+
+    return indicators
+
+
+def select_requirements_for_dossier(
+    documents: list[ParsedDocument],
+    raw_files: dict[str, bytes],
+) -> tuple[list[SaMDRequirementSpec], list[str]]:
+    """Return applicable EU MDR requirements plus conditional EU AI Act requirements when AI/ML is detected."""
+    ai_indicators = detect_ai_ml_indicators(documents, raw_files)
+    specs = list(SAMD_EU_MDR_REQUIREMENTS)
+    if ai_indicators:
+        specs.extend(SAMD_EU_AI_ACT_REQUIREMENTS)
+    return specs, ai_indicators
