@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 
 import docx
 import openpyxl
-import pytest
 
 from samd_verifier.auditor import estimate_cost_usd, verify_quote_in_text
 from samd_verifier.config import settings

@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Optional
 
 import docx
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Pt, RGBColor
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 
@@ -34,7 +33,7 @@ def export_docx_bytes(report: AuditReport) -> bytes:
     title.runs[0].font.color.rgb = RGBColor(0x0F, 0x17, 0x2A)
 
     meta = doc.add_paragraph()
-    meta.add_run(f"Dossier: ").bold = True
+    meta.add_run("Dossier: ").bold = True
     meta.add_run(f"{report.dossier_name}\n")
     if report.dossier_source:
         meta.add_run("Source: ").bold = True
