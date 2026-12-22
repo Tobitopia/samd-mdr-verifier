@@ -6,6 +6,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
+from samd_verifier import __version__
 from samd_verifier.auditor import SaMDAuditor
 from samd_verifier.config import settings
 from samd_verifier.deterministic import run_deterministic_checks
@@ -16,10 +17,13 @@ from samd_verifier.regulatory_db import RegulatoryDB
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_UPLOAD_FILES = 50
+MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024
+MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024
 
 app = FastAPI(
     title="SaMD EU MDR Verifier",
-    version="0.2.0",
+    version=__version__,
     description="Deterministic + Evidence-Anchored EU MDR Pre-Audit Workbench for SaMD.",
 )
 
@@ -127,12 +131,29 @@ async def upload_custom_dossier(
 ) -> dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="Please upload at least one file.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files uploaded ({len(files)}); maximum allowed is {MAX_UPLOAD_FILES}.",
+        )
 
     docs: list[ParsedDocument] = []
     raw_map: dict[str, bytes] = {}
+    total_bytes = 0
     for uf in files:
         content = await uf.read()
-        fname = uf.filename or "uploaded_file.txt"
+        fname = Path(uf.filename or "uploaded_file.txt").name
+        if len(content) > MAX_SINGLE_FILE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File '{fname}' exceeds the {MAX_SINGLE_FILE_BYTES // (1024 * 1024)} MB per-file limit.",
+            )
+        total_bytes += len(content)
+        if total_bytes > MAX_TOTAL_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Total upload exceeds the {MAX_TOTAL_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
+            )
         raw_map[fname] = content
         docs.append(parse_document_bytes(fname, content))
 

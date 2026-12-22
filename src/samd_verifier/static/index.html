@@ -925,7 +925,8 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function statusLabel(status) {
@@ -1096,7 +1097,7 @@
         const totalQ = (r.evidence || []).length;
         const isSel = r.requirement_id === selectedReqId;
         return `
-          <tr class="clickable ${isSel ? 'selected' : ''}" onclick="selectRequirement('${esc(r.requirement_id)}', true)">
+          <tr class="clickable ${isSel ? 'selected' : ''}" data-req-id="${esc(r.requirement_id)}" onclick="selectRequirement(this.dataset.reqId, true)">
             <td class="mono">${esc(r.requirement_id)}</td>
             <td>${statusPill(r.status)}</td>
             <td style="color:var(--ink); font-weight:500;">${esc(r.title)}</td>
@@ -1165,7 +1166,7 @@
       document.getElementById('detailActions').innerHTML = actions.map(a => `<li>${esc(a)}</li>`).join('');
 
       document.getElementById('detailCitations').innerHTML = (req.citations || []).map(c => `
-        <button class="cit-chip ${c.verified_in_db ? '' : 'unverified'}" title="${esc(c.title || 'Click to inspect in Statutory Explorer')}" onclick="jumpToCitation('${esc(c.reference_id)}')">
+        <button class="cit-chip ${c.verified_in_db ? '' : 'unverified'}" title="${esc(c.title || 'Click to inspect in Statutory Explorer')}" data-ref="${esc(c.reference_id)}" onclick="jumpToCitation(this.dataset.ref)">
           <span>${c.verified_in_db ? 'Verified' : 'Unverified'}</span>
           <span>&middot;</span>
           <strong>${esc(c.reference_id)}</strong>
@@ -1307,7 +1308,7 @@
         return;
       }
       listEl.innerHTML = results.map((item, idx) => `
-        <div class="law-item ${idx === 0 ? 'active' : ''}" data-node-id="${esc(item.id)}" onclick="loadLawNode('${esc(item.id)}', this)">
+        <div class="law-item ${idx === 0 ? 'active' : ''}" data-node-id="${esc(item.id)}" onclick="loadLawNode(this.dataset.nodeId, this)">
           <div class="law-item-top">
             <span class="mono" style="font-size:11.5px; color:var(--accent);">${esc(item.number)}</span>
             <span class="type-tag">${esc(item.doc_type.replace('_', ' '))}</span>
@@ -1334,7 +1335,7 @@
       if (cross_references && cross_references.length) {
         refsSec.classList.remove('hidden');
         refsChips.innerHTML = cross_references.map(ref => `
-          <button class="cit-chip" onclick="loadLawNode('${esc(ref.id)}')">
+          <button class="cit-chip" data-node-id="${esc(ref.id)}" onclick="loadLawNode(this.dataset.nodeId)">
             <span style="opacity:0.75;">${esc(ref.relationship)} ${ref.direction === 'out' ? '&rarr;' : '&larr;'}</span>
             <strong>${esc(ref.number)}</strong>
           </button>
