@@ -645,6 +645,14 @@ class RegulatoryDB:
                 ).fetchall()
             return [dict(r) for r in rows]
 
+    def _extract_clause_majors(self, text: str) -> list[int]:
+        """Extract major clause numbers following 'cl.'/'clause(s)' (e.g. 'Cl. 8–10' -> [8, 10], 'Cl. 5.3.3' -> [5])."""
+        m = re.search(r"\bcl(?:ause|auses|\.)\s*([0-9][0-9.,\s&/\-–—]*(?:\band\b[0-9.,\s&/\-–—]*)*)", text, re.IGNORECASE)
+        if not m:
+            return []
+        nums = re.findall(r"\b(\d{1,3})(?:\.\d+)*\b", m.group(1))
+        return [int(n) for n in nums]
+
     def verify_reference_id(self, ref: str) -> tuple[bool, str]:
         """Programmatically verify whether a cited EU MDR, EU AI Act, MDCG, or standard checklist ref exists."""
         self.ensure_built()
@@ -656,44 +664,66 @@ class RegulatoryDB:
         if direct:
             return True, direct["title"]
 
-        candidates: list[str] = []
         low = clean.lower()
 
+        # 1. EU AI Act references (do not fall through to EU MDR)
         if "ai act" in low or "2024/1689" in low:
-            m_ai = re.search(r"art(?:icle|\.)?\s*(\d{1,3})\b", low)
+            m_ai = re.search(r"\bart(?:icle|\.)?\s*(\d{1,3})\b", low)
             if m_ai:
-                candidates.append(f"ai_act_art_{m_ai.group(1)}")
+                node = self.get_node(f"ai_act_art_{m_ai.group(1)}")
+                if node:
+                    return True, node["title"]
+            return False, ""
 
+        # 2. Harmonized SaMD standard checklists with clause-range validation
         if "14971" in low:
-            candidates.extend(["std_iso_14971_cl_4_7", "std_iso_14971_cl_8_10"])
+            clauses = self._extract_clause_majors(low)
+            if clauses:
+                if all(4 <= c <= 7 for c in clauses):
+                    node = self.get_node("std_iso_14971_cl_4_7")
+                    return (True, node["title"]) if node else (False, "")
+                if all(8 <= c <= 10 for c in clauses):
+                    node = self.get_node("std_iso_14971_cl_8_10")
+                    return (True, node["title"]) if node else (False, "")
+                if all(4 <= c <= 10 for c in clauses):
+                    node = self.get_node("std_iso_14971_cl_4_7")
+                    return (True, node["title"]) if node else (False, "")
+                return False, ""
+            node = self.get_node("std_iso_14971_cl_4_7")
+            return (True, node["title"]) if node else (False, "")
+
         if "62304" in low:
-            candidates.extend(["std_iec_62304_cl_4_5", "std_iec_62304_cl_6_9"])
+            clauses = self._extract_clause_majors(low)
+            if clauses:
+                if all(4 <= c <= 5 for c in clauses):
+                    node = self.get_node("std_iec_62304_cl_4_5")
+                    return (True, node["title"]) if node else (False, "")
+                if all(6 <= c <= 9 for c in clauses):
+                    node = self.get_node("std_iec_62304_cl_6_9")
+                    return (True, node["title"]) if node else (False, "")
+                if all(4 <= c <= 9 for c in clauses):
+                    node = self.get_node("std_iec_62304_cl_4_5")
+                    return (True, node["title"]) if node else (False, "")
+                return False, ""
+            node = self.get_node("std_iec_62304_cl_4_5")
+            return (True, node["title"]) if node else (False, "")
+
         if "62366" in low:
-            candidates.append("std_iec_62366_1")
+            clauses = self._extract_clause_majors(low)
+            if clauses and not all(c == 5 for c in clauses):
+                return False, ""
+            node = self.get_node("std_iec_62366_1")
+            return (True, node["title"]) if node else (False, "")
+
         if "13485" in low:
-            candidates.append("std_iso_13485_cl_7_3")
+            clauses = self._extract_clause_majors(low)
+            if clauses and not all(c in (7, 8) for c in clauses):
+                return False, ""
+            node = self.get_node("std_iso_13485_cl_7_3")
+            return (True, node["title"]) if node else (False, "")
 
-        m_def = re.search(r"article\s+2\s*\(\s*(\d{1,2})\s*\)", low)
-        if m_def and "ai act" not in low:
-            candidates.append(f"mdr_art_2_{m_def.group(1)}")
-
-        m_art = re.search(r"article\s+(\d{1,3})\b", low)
-        if m_art and "ai act" not in low:
-            candidates.append(f"mdr_art_{m_art.group(1)}")
-
-        m_gspr = re.search(r"gspr\s*(\d{1,2}(?:\.\d{1,2})?)", low)
-        if m_gspr:
-            candidates.append(f"mdr_gspr_{m_gspr.group(1).replace('.', '_')}")
-
-        m_rule = re.search(r"rule\s+(\d{1,2})\b", low)
-        if m_rule:
-            candidates.append(f"mdr_annex_viii_rule_{m_rule.group(1)}")
-
-        m_anx = re.search(rf"annex\s+({ROMAN_RE})\b", clean, re.IGNORECASE)
-        if m_anx and "ai act" not in low:
-            candidates.append(f"mdr_annex_{m_anx.group(1).lower()}")
-
-        m_mdcg = re.search(r"mdcg\s+(\d{4})[-_\s]+(\d{1,2})", low)
+        # 3. MDCG guidance documents (do not fall through to MDR)
+        m_mdcg = re.search(r"\bmdcg\s+(\d{4})[-_\s]+(\d{1,2})\b", low)
         if m_mdcg:
             prefix = f"guidance_mdcg_{m_mdcg.group(1)}_{m_mdcg.group(2)}"
             with self._connect() as conn:
@@ -703,10 +733,47 @@ class RegulatoryDB:
                 ).fetchone()
                 if row:
                     return True, row["title"]
+            return False, ""
 
-        for cid in candidates:
-            node = self.get_node(cid)
-            if node:
-                return True, node["title"]
+        # 4. EU MDR Annex I GSPRs (strict match when 'gspr' is specified)
+        m_gspr = re.search(r"\bgspr\s*(\d{1,3}(?:\.\d{1,2})?)\b", low)
+        if m_gspr:
+            node = self.get_node(f"mdr_gspr_{m_gspr.group(1).replace('.', '_')}")
+            return (True, node["title"]) if node else (False, "")
+
+        # 5. EU MDR Annex VIII Classification Rules (strict match when 'rule' is specified)
+        m_rule = re.search(r"\brule\s+(\d{1,3})\b", low)
+        if m_rule:
+            node = self.get_node(f"mdr_annex_viii_rule_{m_rule.group(1)}")
+            return (True, node["title"]) if node else (False, "")
+
+        # 6. EU MDR Article 2 definitions (strict match: reject nonexistent definition numbers)
+        m_def = re.search(r"\barticle\s+2\s*\(\s*(\d{1,3})\s*\)", low)
+        if m_def:
+            node = self.get_node(f"mdr_art_2_{m_def.group(1)}")
+            return (True, node["title"]) if node else (False, "")
+
+        # 7. EU MDR Articles (verify paragraph number appears in article text when specified)
+        m_art = re.search(r"\barticle\s+(\d{1,3})\b(?:\s*\(\s*(\d{1,3})\s*\))?", low)
+        if m_art:
+            node = self.get_node(f"mdr_art_{m_art.group(1)}")
+            if not node:
+                return False, ""
+            para = m_art.group(2)
+            if para and not re.search(rf"(?:\b{para}\.|\({para}\))", node["text"]):
+                return False, ""
+            return True, node["title"]
+
+        # 8. EU MDR Annex II sections (strict match when § or Section number is given)
+        m_anx2_sec = re.search(r"\bannex\s+ii\b.*?(?:§|section\s*)(\d{1,3})\b", low)
+        if m_anx2_sec:
+            node = self.get_node(f"mdr_annex_ii_sec_{m_anx2_sec.group(1)}")
+            return (True, node["title"]) if node else (False, "")
+
+        # 9. EU MDR Annexes I–XVII
+        m_anx = re.search(rf"\bannex\s+({ROMAN_RE})\b", clean, re.IGNORECASE)
+        if m_anx:
+            node = self.get_node(f"mdr_annex_{m_anx.group(1).lower()}")
+            return (True, node["title"]) if node else (False, "")
 
         return False, ""

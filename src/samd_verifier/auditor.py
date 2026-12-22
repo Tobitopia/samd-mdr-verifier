@@ -5,7 +5,13 @@ import difflib
 import re
 from typing import Callable, Literal, Optional
 
-from openai import AsyncOpenAI
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    AsyncOpenAI,
+    InternalServerError,
+    RateLimitError,
+)
 from pydantic import BaseModel, Field
 
 from samd_verifier.config import settings
@@ -109,8 +115,12 @@ def verify_quote_in_text(quote: str, page_text: str) -> tuple[bool, float]:
     return ratio >= 0.88, round(ratio, 3)
 
 
-def estimate_cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
-    in_price, out_price = MODEL_PRICING_PER_1M.get(model, (0.15, 0.60))
+def estimate_cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> Optional[float]:
+    """Return estimated USD cost for known models, or None when model pricing is not listed."""
+    pricing = MODEL_PRICING_PER_1M.get(model)
+    if pricing is None:
+        return None
+    in_price, out_price = pricing
     return round((prompt_tokens * in_price + completion_tokens * out_price) / 1_000_000, 5)
 
 
@@ -194,7 +204,16 @@ class SaMDAuditor:
             parse_kwargs["temperature"] = 0.0
 
         async with semaphore:
-            completion = await client.beta.chat.completions.parse(**parse_kwargs)
+            completion = None
+            for attempt in range(3):
+                try:
+                    completion = await client.beta.chat.completions.parse(**parse_kwargs)
+                    break
+                except (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError):
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(1.5 * (2**attempt))
+            assert completion is not None
 
         verdict = completion.choices[0].message.parsed
         if verdict is None:
