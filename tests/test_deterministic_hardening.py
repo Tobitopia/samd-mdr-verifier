@@ -92,15 +92,18 @@ def test_web_upload_sanitizes_filenames_enforces_limits_and_matches_version() ->
     assert app.version == __version__
     client = TestClient(app)
 
-    # Filename path traversal is stripped to basename
+    # Filename path traversal (POSIX and Windows separators) is stripped to basename
     res = client.post(
         "/api/upload",
         data={"dossier_name": "Sanitized Test", "run_ai": "false"},
-        files=[("files", ("../../evil/notes.md", b"Intended purpose test", "text/markdown"))],
+        files=[
+            ("files", ("../../evil/notes.md", b"Intended purpose test", "text/markdown")),
+            ("files", (r"..\..\evil\spec.md", b"Software architecture", "text/markdown")),
+        ],
     )
     assert res.status_code == 200
     uploaded_names = [d["filename"] for d in res.json()["report"]["documents"]]
-    assert uploaded_names == ["notes.md"]
+    assert uploaded_names == ["notes.md", "spec.md"]
 
     # Oversized single file rejected with 413
     oversized = b"x" * (MAX_SINGLE_FILE_BYTES + 1)

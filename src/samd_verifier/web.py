@@ -141,8 +141,11 @@ async def upload_custom_dossier(
     raw_map: dict[str, bytes] = {}
     total_bytes = 0
     for uf in files:
-        content = await uf.read()
-        fname = Path(uf.filename or "uploaded_file.txt").name
+        raw_name = (uf.filename or "uploaded_file.txt").replace("\\", "/")
+        fname = Path(raw_name).name
+        if not fname or fname in {".", ".."}:
+            fname = "uploaded_file.txt"
+        content = await uf.read(MAX_SINGLE_FILE_BYTES + 1)
         if len(content) > MAX_SINGLE_FILE_BYTES:
             raise HTTPException(
                 status_code=413,
