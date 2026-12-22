@@ -5,6 +5,7 @@ import io
 import json
 import re
 import sqlite3
+import tomllib
 from pathlib import Path
 from typing import Any, Optional
 
@@ -27,18 +28,27 @@ FMEA_COLUMN_PATTERNS: dict[str, list[str]] = {
 }
 
 
+_UNACCEPTABLE_RE = re.compile(
+    r"\b(?:unacceptable|not\s+acceptable|intolerable|reject(?:ed)?|fail(?:ed)?|high)\b"
+)
+_ACCEPTABLE_RE = re.compile(
+    r"\b(?:acceptable|broadly\s+acceptable|tolerable|low|alarp|afap)\b"
+)
+
+
 def normalize_residual_acceptability(raw: str) -> str:
     """Safely normalize ISO 14971 residual risk acceptability.
 
     Crucially checks negative prefixes ('unacceptable', 'not acceptable', 'intolerable')
-    BEFORE checking 'acceptable' to prevent substring risk inversion!
+    BEFORE checking 'acceptable' using word boundaries so words like 'follow-up' or
+    'highlighted' are never misclassified.
     """
     low = (raw or "").strip().lower()
     if not low:
         return "Unspecified"
-    if any(tok in low for tok in ["unaccept", "not accept", "intolerable", "reject", "fail", "high"]):
+    if _UNACCEPTABLE_RE.search(low):
         return "Unacceptable"
-    if any(tok in low for tok in ["accept", "broadly", "tolerable", "low", "alarp", "afap"]):
+    if _ACCEPTABLE_RE.search(low):
         return "Acceptable"
     return "Unspecified"
 
@@ -332,14 +342,21 @@ _DOSSIER_CACHE: dict[tuple[str, tuple[tuple[str, int, int], ...]], tuple[list[Pa
 
 
 def load_dossier_from_directory(folder: Path) -> tuple[list[ParsedDocument], dict[str, bytes]]:
-    """Ingest all supported files from a directory in deterministic sorted order (cached by file mtime/size)."""
+    """Ingest all supported files from a directory (recursively) in deterministic sorted order."""
     supported = {".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".md", ".txt", ".json", ".toml", ".resolved"}
     resolved = Path(folder).resolve()
-    candidate_paths = [
-        p for p in sorted(resolved.iterdir())
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in supported
-    ]
-    fingerprint = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in candidate_paths)
+    candidate_paths: list[Path] = []
+    for p in sorted(resolved.rglob("*")):
+        rel_parts = p.relative_to(resolved).parts
+        if any(part.startswith(".") for part in rel_parts):
+            continue
+        if p.is_file() and p.suffix.lower() in supported:
+            candidate_paths.append(p)
+
+    fingerprint = tuple(
+        (p.relative_to(resolved).as_posix(), p.stat().st_size, p.stat().st_mtime_ns)
+        for p in candidate_paths
+    )
     cache_key = (str(resolved), fingerprint)
     if cache_key in _DOSSIER_CACHE:
         return _DOSSIER_CACHE[cache_key]
@@ -347,9 +364,10 @@ def load_dossier_from_directory(folder: Path) -> tuple[list[ParsedDocument], dic
     docs: list[ParsedDocument] = []
     raw_map: dict[str, bytes] = {}
     for path in candidate_paths:
+        rel_key = path.relative_to(resolved).as_posix()
         raw = path.read_bytes()
-        raw_map[path.name] = raw
-        docs.append(parse_document_bytes(path.name, raw))
+        raw_map[rel_key] = raw
+        docs.append(parse_document_bytes(rel_key, raw))
 
     _DOSSIER_CACHE[cache_key] = (docs, raw_map)
     return docs, raw_map
@@ -433,7 +451,7 @@ class DossierIndex:
 
 def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[str]:
     """Extract third-party software package names (SOUP candidates) from common manifests."""
-    lower = filename.lower()
+    lower = Path(filename).name.lower()
     text = raw_bytes.decode("utf-8", errors="replace")
     pkgs: list[str] = []
 
@@ -445,6 +463,21 @@ def extract_dependencies_from_manifest(filename: str, raw_bytes: bytes) -> list[
             pkg = re.split(r"[=<>!~;\[\s]", line)[0].strip()
             if pkg:
                 pkgs.append(pkg)
+    elif lower == "pyproject.toml":
+        try:
+            data = tomllib.loads(text)
+            for spec in data.get("project", {}).get("dependencies", []):
+                if isinstance(spec, str):
+                    pkg = re.split(r"[=<>!~;\[\s]", spec.strip())[0].strip()
+                    if pkg:
+                        pkgs.append(pkg)
+            poetry_deps = data.get("tool", {}).get("poetry", {}).get("dependencies", {})
+            if isinstance(poetry_deps, dict):
+                for name in poetry_deps:
+                    if str(name).lower() != "python":
+                        pkgs.append(str(name))
+        except tomllib.TOMLDecodeError:
+            pass
     elif lower == "package.json":
         try:
             data = json.loads(text)
