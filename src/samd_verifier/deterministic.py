@@ -88,7 +88,6 @@ def run_deterministic_checks(
     file_texts: dict[str, str] = {
         doc.filename: "\n".join(p.text for p in doc.pages).lower() for doc in documents
     }
-    combined_lower = "\n".join(file_texts.values())
 
     # 1. Document Quality: Scanned / unreadable PDF page check
     for doc in documents:
