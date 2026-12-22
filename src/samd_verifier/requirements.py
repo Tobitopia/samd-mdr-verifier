@@ -23,7 +23,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex II §1 — Device Baseline",
         statutory_node_ids=("mdr_art_2_12", "mdr_annex_ii_sec_1"),
         mdr_display_refs=("Article 2(12)", "Annex II §1"),
-        dossier_search_query="indications for use intended purpose patient population contraindications diabetes insulin",
+        dossier_search_query="indications for use intended purpose patient population intended user contraindications clinical indication",
         audit_focus=(
             "Check if the dossier clearly defines intended purpose, target patient population, intended users, "
             "clinical indications, and contraindications per MDR Art. 2(12) & Annex II §1. Note if framed only "
@@ -36,13 +36,13 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex VIII — Classification",
         statutory_node_ids=("mdr_annex_viii_rule_11", "mdr_art_51", "guidance_mdcg_2019_11"),
         mdr_display_refs=("Annex VIII Rule 11", "Article 51", "MDCG 2019-11"),
-        dossier_search_query="classification class II rule 11 software medical device 21 CFR 862.1356 qualification",
+        dossier_search_query="classification class II class IIa class IIb class III rule 11 software medical device CFR qualification",
         audit_focus=(
             "Verify whether an explicit EU MDR Annex VIII Rule 11 classification rationale (and MDCG 2019-11 "
             "qualification as MDSW) is documented. If ONLY US FDA classification (e.g. Class II / 21 CFR) appears "
             "with zero EU MDR Rule 11 / Annex VIII / Class IIa/IIb/III analysis, classify status as 'missing' "
-            "(note that automated insulin dosing software impacting life-threatening hypoglycemia/hyperglycemia is "
-            "typically Class IIb or Class III under MDR Rule 11!)."
+            "(note that software driving or informing therapeutic decisions with potentially serious or "
+            "life-threatening clinical impact is typically Class IIb or Class III under MDR Rule 11)."
         ),
     ),
     SaMDRequirementSpec(
@@ -76,7 +76,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex I — Human Factors",
         statutory_node_ids=("mdr_gspr_5", "mdr_gspr_8", "std_iec_62366_1"),
         mdr_display_refs=("Annex I GSPR 5", "Annex I GSPR 8", "IEC 62366-1 Cl. 5"),
-        dossier_search_query="human factors usability 62366 summative formative use error 51 participants simulated",
+        dossier_search_query="human factors usability IEC 62366 summative formative validation use error participants simulated use",
         audit_focus=(
             "Evaluate whether risks related to use error, ergonomic design, intended user profiles, and "
             "formative/summative usability validation are documented per GSPR 5, GSPR 8, and IEC 62366-1."
@@ -88,10 +88,11 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex I — Interoperability",
         statutory_node_ids=("mdr_gspr_14_2", "mdr_gspr_14_5"),
         mdr_display_refs=("Annex I GSPR 14.2", "Annex I GSPR 14.5"),
-        dossier_search_query="interoperable bluetooth wireless pump CGM iCGM ACE compatibility IEEE 11073 coexistence",
+        dossier_search_query="interoperable interoperability bluetooth wireless connected device compatibility communication interface IEEE 11073 coexistence",
         audit_focus=(
-            "Assess objective evidence that the SaMD safely interoperates with connected devices (e.g., CGM, "
-            "insulin pump, Bluetooth wireless coexistence, loss-of-signal handling) per GSPR 14.2 & 14.5."
+            "Assess objective evidence that the SaMD safely interoperates with connected devices (e.g., external "
+            "sensors, therapeutic/actuating hardware, wireless coexistence, communication interface validation, "
+            "and loss-of-signal handling) per GSPR 14.2 & 14.5."
         ),
     ),
     SaMDRequirementSpec(
@@ -100,7 +101,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex I — Software Lifecycle",
         statutory_node_ids=("mdr_gspr_17_1", "mdr_annex_ii_sec_3", "std_iec_62304_cl_4_5"),
         mdr_display_refs=("Annex I GSPR 17.1", "Annex II §3", "IEC 62304 Cl. 4.3 & 5"),
-        dossier_search_query="IEC 62304 software verification validation unit test automated 2,900 algorithm architecture QA",
+        dossier_search_query="IEC 62304 software verification validation unit test automated testing algorithm architecture SOUP quality assurance",
         audit_focus=(
             "Check for state-of-the-art software lifecycle documentation per GSPR 17.1 & IEC 62304: software safety "
             "classification (Class A/B/C), architecture, algorithm specification, unit/integration/system V&V, and SOUP management."
@@ -112,10 +113,11 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex I — Software Lifecycle",
         statutory_node_ids=("mdr_gspr_17_2", "mdr_gspr_17_3", "std_iec_62304_cl_6_9"),
         mdr_display_refs=("Annex I GSPR 17.2", "Annex I GSPR 17.3", "IEC 62304 Cl. 6–9"),
-        dossier_search_query="iPhone iOS watchOS version 15 host mobile device operating system Apple Watch smartphone",
+        dossier_search_query="mobile platform operating system version host device hardware IT environment smartphone tablet wearable update",
         audit_focus=(
-            "Verify whether mobile platform constraints (specific OS versions like iOS/watchOS, screen size, OS updates, "
-            "battery/background execution, ambient mobile conditions) and minimum hardware/IT specs are defined per GSPR 17.2-17.3."
+            "Verify whether operating environment and mobile platform constraints (supported OS versions, screen size, "
+            "OS updates, battery/background execution, ambient mobile conditions) and minimum hardware/IT specs are "
+            "defined per GSPR 17.2-17.3."
         ),
     ),
     SaMDRequirementSpec(
@@ -123,11 +125,13 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         title="Cybersecurity, Authentication & Vulnerability Management",
         category="Annex I — Cybersecurity",
         statutory_node_ids=("mdr_gspr_17_4", "guidance_mdcg_2019_16_cybersecurity", "ai_act_art_15"),
-        mdr_display_refs=("Annex I GSPR 17.4", "MDCG 2019-16", "AI Act Art. 15"),
+        mdr_display_refs=("Annex I GSPR 17.4", "MDCG 2019-16", "AI Act Art. 15 (if AI)"),
         dossier_search_query="cybersecurity threat modeling SBOM penetration testing unauthorized access encryption vulnerability",
         audit_focus=(
             "Evaluate cybersecurity controls against GSPR 17.4 & MDCG 2019-16: threat modeling, protection against "
-            "unauthorized access, SBOM, penetration testing, minimum IT security requirements, and post-market vulnerability/patch plan."
+            "unauthorized access, SBOM, penetration testing, minimum IT security requirements, and post-market vulnerability/patch plan. "
+            "Where the SaMD incorporates AI/ML components qualifying as an AI system under EU AI Act (2024/1689), also assess "
+            "AI Act Art. 15 accuracy, robustness, and cybersecurity obligations; otherwise note AI Act Art. 15 as conditional/N/A."
         ),
     ),
     SaMDRequirementSpec(
@@ -148,11 +152,12 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Chapter VI — Clinical Evaluation",
         statutory_node_ids=("mdr_art_61", "mdr_annex_xiv", "guidance_mdcg_2020_1"),
         mdr_display_refs=("Article 61", "Annex XIV", "MDCG 2020-1"),
-        dossier_search_query="observational study NCT03838900 clinical performance HbA1c time in range severe hypoglycemia Jaeb",
+        dossier_search_query="clinical evaluation clinical study observational trial clinical performance safety effectiveness adverse events outcome equivalence",
         audit_focus=(
             "Assess clinical evidence against MDR Article 61 & MDCG 2020-1's three pillars: Valid Clinical "
             "Association, Technical/Analytical Performance, and Clinical Performance. Note equivalence caveats "
-            "(e.g., relying on DIY Loop observational data vs. commercial Tidepool Loop under MDR Annex XIV/MDCG 2020-5) and missing formal EU CER."
+            "(e.g., relying on observational or literature data from a predecessor, open-source, or predicate device "
+            "rather than the marketed software under MDR Annex XIV/MDCG 2020-5) and missing formal EU CER."
         ),
     ),
     SaMDRequirementSpec(
@@ -161,7 +166,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
         category="Annex III — Post-Market",
         statutory_node_ids=("mdr_art_83", "mdr_art_86", "mdr_annex_iii", "std_iso_13485_cl_7_3"),
         mdr_display_refs=("Article 83", "Article 86", "Annex III", "ISO 13485 Cl. 8.2"),
-        dossier_search_query="post-market surveillance PMS PMCF PSUR complaint vigilance adverse events beta monitoring",
+        dossier_search_query="post-market surveillance PMS PMCF PSUR complaint handling vigilance adverse events post-market monitoring",
         audit_focus=(
             "Check for EU MDR Annex III PMS Plan, Periodic Safety Update Report (PSUR per Art. 86 for Class IIa/IIb/III), "
             "and Post-Market Clinical Follow-up (PMCF) plan/justification. If ONLY general US complaint/beta monitoring "
