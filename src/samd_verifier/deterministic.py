@@ -90,11 +90,13 @@ def run_deterministic_checks(
     }
 
     # 1. Document Quality: Scanned / unreadable PDF page check
+    qual_idx = 0
     for doc in documents:
         if doc.scanned_pages:
+            qual_idx += 1
             findings.append(
                 DeterministicFinding(
-                    check_id=f"DET-QUAL-{doc.filename[:16]}",
+                    check_id=f"DET-QUAL-{qual_idx:02d}",
                     category="document_quality",
                     severity="medium",
                     title=f"Low-text / potentially scanned pages detected in {doc.filename}",
@@ -197,7 +199,7 @@ def run_deterministic_checks(
                     )
                 )
 
-    # 5. SOUP Dependency Diff (if requirements.txt / package.json / Package.resolved is included)
+    # 5. SOUP Dependency Diff (if requirements.txt / pyproject.toml / package.json / Package.resolved is included)
     non_dep_text = "\n".join(
         file_texts[d.filename] for d in documents if d.file_type != "dependency"
     )
@@ -205,7 +207,12 @@ def run_deterministic_checks(
         if doc.file_type == "dependency" and doc.filename in raw_files:
             pkgs = extract_dependencies_from_manifest(doc.filename, raw_files[doc.filename])
             if pkgs:
-                undocumented = [p for p in pkgs if p.lower() not in non_dep_text]
+                undocumented: list[str] = []
+                for p in pkgs:
+                    # Match package names as whole tokens (allowing - / _ equivalence)
+                    pattern = r"[-_]".join(re.escape(part) for part in re.split(r"[-_]+", p.lower()))
+                    if not re.search(rf"(?<![a-z0-9_-]){pattern}(?![a-z0-9_-])", non_dep_text):
+                        undocumented.append(p)
                 if undocumented:
                     sample = ", ".join(undocumented[:12])
                     more = f" (+{len(undocumented) - 12} more)" if len(undocumented) > 12 else ""
