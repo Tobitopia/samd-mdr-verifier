@@ -1007,7 +1007,9 @@
       } else {
         const qRate = r.total_quotes ? Math.round((100 * r.verified_quotes) / r.total_quotes) + '%' : '—';
         const cRate = r.total_citations ? Math.round((100 * r.verified_citations) / r.total_citations) + '%' : '—';
-        const cost = r.usage ? '$' + Number(r.usage.estimated_cost_usd).toFixed(4) : '$0.00';
+        const cost = !r.usage
+          ? '$0.00'
+          : (r.usage.estimated_cost_usd == null ? 'N/A' : '$' + Number(r.usage.estimated_cost_usd).toFixed(4));
 
         document.getElementById('kpiStrip').innerHTML = `
           <div class="kpi-item">

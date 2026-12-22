@@ -45,11 +45,16 @@ def export_docx_bytes(report: AuditReport) -> bytes:
         f"{len(report.documents)} files ({sum(d.page_count for d in report.documents)} pages)\n"
     )
     if report.usage:
+        cost_str = (
+            f"${report.usage.estimated_cost_usd:.4f}"
+            if report.usage.estimated_cost_usd is not None
+            else "cost N/A"
+        )
         meta.add_run("Verification Integrity: ").bold = True
         meta.add_run(
             f"Quotes verified in source: {report.verified_quotes}/{report.total_quotes} | "
             f"Citations verified in MDR DB: {report.verified_citations}/{report.total_citations} | "
-            f"Model: {report.usage.model} (${report.usage.estimated_cost_usd:.4f})"
+            f"Model: {report.usage.model} ({cost_str})"
         )
 
     # 1. Executive Summary Table

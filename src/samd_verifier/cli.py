@@ -143,10 +143,15 @@ def run_audit(
     console.print(table)
 
     if report.usage:
+        cost_str = (
+            f"${report.usage.estimated_cost_usd:.4f}"
+            if report.usage.estimated_cost_usd is not None
+            else "N/A (unlisted model)"
+        )
         console.print(
             f"[bold]Grounding:[/bold] Quotes verified {report.verified_quotes}/{report.total_quotes} | "
             f"Citations verified {report.verified_citations}/{report.total_citations} | "
-            f"Tokens: {report.usage.total_tokens:,} | Cost: [green]${report.usage.estimated_cost_usd:.4f}[/green]"
+            f"Tokens: {report.usage.total_tokens:,} | Cost: [green]{cost_str}[/green]"
         )
     console.print(f"[green]Exported:[/green] {paths['docx']} , {paths['xlsx']} , {paths['json']}")
 
