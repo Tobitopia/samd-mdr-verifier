@@ -25,6 +25,9 @@ def test_verify_reference_id_maps_iso_iec_clauses_and_rejects_invalid_ones() -> 
     ok, title = db.verify_reference_id("IEC 62304 Cl. 5")
     assert ok and "Clauses 4.3 & 5" in title
 
+    ok, title = db.verify_reference_id("IEC 62304 Cl. 5.3.3")
+    assert ok and "Clauses 4.3 & 5" in title
+
     ok, title = db.verify_reference_id("IEC 62304 Clause 6")
     assert ok and "Clauses 6–9" in title
 

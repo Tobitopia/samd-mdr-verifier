@@ -646,11 +646,11 @@ class RegulatoryDB:
             return [dict(r) for r in rows]
 
     def _extract_clause_majors(self, text: str) -> list[int]:
-        """Extract major clause numbers following 'cl.'/'clause(s)' (e.g. 'Cl. 8–10' -> [8, 10])."""
-        m = re.search(r"\bcl(?:ause|auses|\.)\s*([0-9][0-9.,\s&/\-–—and]*)", text, re.IGNORECASE)
+        """Extract major clause numbers following 'cl.'/'clause(s)' (e.g. 'Cl. 8–10' -> [8, 10], 'Cl. 5.3.3' -> [5])."""
+        m = re.search(r"\bcl(?:ause|auses|\.)\s*([0-9][0-9.,\s&/\-–—]*(?:\band\b[0-9.,\s&/\-–—]*)*)", text, re.IGNORECASE)
         if not m:
             return []
-        nums = re.findall(r"\b(\d{1,3})(?:\.\d+)?\b", m.group(1))
+        nums = re.findall(r"\b(\d{1,3})(?:\.\d+)*\b", m.group(1))
         return [int(n) for n in nums]
 
     def verify_reference_id(self, ref: str) -> tuple[bool, str]:
