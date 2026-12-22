@@ -210,8 +210,8 @@ def run_deterministic_checks(
                 undocumented: list[str] = []
                 for p in pkgs:
                     # Match package names as whole tokens (allowing - / _ equivalence)
-                    pattern = re.escape(p.lower()).replace(r"\-", r"[-_]").replace(r"\_", r"[-_]")
-                    if not re.search(rf"(?<![a-z0-9_.-]){pattern}(?![a-z0-9_.-])", non_dep_text):
+                    pattern = r"[-_]".join(re.escape(part) for part in re.split(r"[-_]+", p.lower()))
+                    if not re.search(rf"(?<![a-z0-9_-]){pattern}(?![a-z0-9_-])", non_dep_text):
                         undocumented.append(p)
                 if undocumented:
                     sample = ", ".join(undocumented[:12])
