@@ -72,13 +72,13 @@ Your SaMD Folder (PDFs, Word .docx, Excel FMEA .xlsx, requirements.txt / pyproje
 3. Proof, Cross-Check & Export   Code-verified quotes & citations · cross-doc contradiction check · UI / DOCX / XLSX / MCP
 ```
 
-**Deliberately KISS:** 1 embedded SQLite file (~4 MB) instead of Neo4j/vector DBs · Python stdlib for diffing & OSV CVE scans · 100% public EU law/MDCG data + original non-verbatim ISO/IEC checklists · zero silent mocks.
+**Deliberately KISS:** 1 embedded SQLite file (~4 MB) instead of Neo4j/vector DBs · Python stdlib for diffing & OSV CVE scans · 100% public EU law/MDCG data + original non-verbatim ISO/IEC checklists · zero silent mocks. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the package map and per-module Mermaid diagrams.
 
 ---
 
 ## Validation & Honest Limitations
 
-- **32 automated offline tests (`$0.00`) + GitHub Actions CI:** Covers SQLite law ingestion, fake-citation rejection, ISO 14971 `"Unacceptable"` safety regression, Layer 1→2 hard status capping, bounded lookup, cross-doc findings, conditional EU AI Act activation, CI exit codes, `diff` regression checks, native `.docx`/`.xlsx` exports, MCP tools, and FastAPI endpoints.
+- **36 automated offline tests (`$0.00`) + GitHub Actions CI:** Covers SQLite law ingestion, fake-citation rejection, ISO 14971 `"Unacceptable"` safety regression, Layer 1→2 hard status capping, bounded lookup, cross-doc findings, conditional EU AI Act activation, CI exit codes, `diff` regression checks, native `.docx`/`.xlsx` exports, MCP tools, and FastAPI endpoints.
 - **Real-world model check on Tidepool Loop (118 pages):**
 
 | Metric | `gpt-6-luna` *(Bundled Cache)* | `gpt-4o-mini` *(Baseline)* |
@@ -101,7 +101,7 @@ uv sync --group dev
 # 1. Launch the Web UI ($0.00 — works immediately with bundled Tidepool cache)
 uv run samd-verifier ui                      # http://127.0.0.1:8000
 
-# 2. Run all 32 offline tests ($0.00)
+# 2. Run all 36 offline tests ($0.00)
 uv run --group dev pytest -v
 
 # 3. Run deterministic CI gate ($0.00 — exits 1 on high blockers; add --check-cves for OSV)
