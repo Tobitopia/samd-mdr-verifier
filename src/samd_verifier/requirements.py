@@ -9,7 +9,7 @@ from samd_verifier.models import ParsedDocument
 
 @dataclass(frozen=True)
 class SaMDRequirementSpec:
-    """Canonical EU MDR SaMD pre-audit requirement anchored directly in SQLite statutory & checklist IDs."""
+    """Canonical EU MDR SaMD pre-audit requirement anchored in SQLite statutory & deterministic gate IDs."""
 
     requirement_id: str
     title: str
@@ -18,6 +18,7 @@ class SaMDRequirementSpec:
     mdr_display_refs: tuple[str, ...]
     dossier_search_query: str
     audit_focus: str
+    deterministic_gate_ids: tuple[str, ...] = ()
 
 
 SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
@@ -33,6 +34,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "clinical indications, and contraindications per MDR Art. 2(12) & Annex II §1. Note if framed only "
             "as US FDA Indications for Use without EU MDR intended purpose / Basic UDI-DI / device variants."
         ),
+        deterministic_gate_ids=("DET-ANX2-01",),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-02",
@@ -48,6 +50,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "(note that software driving or informing therapeutic decisions with potentially serious or "
             "life-threatening clinical impact is typically Class IIb or Class III under MDR Rule 11)."
         ),
+        deterministic_gate_ids=("DET-EU-01",),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-03",
@@ -61,6 +64,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "Specifically check EU MDR GSPR 2 & ISO 14971 Annex ZA: risks must be reduced 'As Far As Possible' (AFAP) "
             "without economic trade-offs, rather than FDA/ISO 'As Low As Reasonably Practicable' (ALARP)."
         ),
+        deterministic_gate_ids=("DET-FMEA-01", "DET-EU-04"),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-04",
@@ -73,6 +77,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "Check if a systematic lifecycle risk management file (hazard identification, estimation, control "
             "hierarchy: inherently safe design -> protective measures/alarms -> safety info) is evidenced per GSPR 3-4 & ISO 14971."
         ),
+        deterministic_gate_ids=("DET-FMEA-01", "DET-FMEA-02", "DET-FMEA-03", "DET-FMEA-04", "DET-ANX2-05"),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-05",
@@ -110,6 +115,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "Check for state-of-the-art software lifecycle documentation per GSPR 17.1 & IEC 62304: software safety "
             "classification (Class A/B/C), architecture, algorithm specification, unit/integration/system V&V, and SOUP management."
         ),
+        deterministic_gate_ids=("DET-SOUP-01", "DET-SOUP-02", "DET-ANX2-03", "DET-TRACE-01"),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-08",
@@ -137,6 +143,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "Where the SaMD incorporates AI/ML components qualifying as an AI system under EU AI Act (2024/1689), also assess "
             "AI Act Art. 15 accuracy, robustness, and cybersecurity obligations; otherwise note AI Act Art. 15 as conditional/N/A."
         ),
+        deterministic_gate_ids=("DET-SOUP-CVE",),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-10",
@@ -149,6 +156,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "Check whether labeling/IFU covers warnings, contraindications, residual risks, Article 7 claim "
             "truthfulness, and EU-specific elements (CE mark, EU Authorised Representative, Basic UDI-DI, multilingual eIFU per Reg. 2021/2226)."
         ),
+        deterministic_gate_ids=("DET-ANX2-02", "DET-EU-02"),
     ),
     SaMDRequirementSpec(
         requirement_id="SAMD-11",
@@ -176,6 +184,7 @@ SAMD_EU_MDR_REQUIREMENTS: list[SaMDRequirementSpec] = [
             "and Post-Market Clinical Follow-up (PMCF) plan/justification. If ONLY general US complaint/beta monitoring "
             "is mentioned with zero EU PMS/PSUR/PMCF deliverables, classify as 'missing' or 'partial_gap' accordingly."
         ),
+        deterministic_gate_ids=("DET-ANX3-01",),
     ),
 ]
 

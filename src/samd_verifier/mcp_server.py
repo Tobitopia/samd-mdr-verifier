@@ -5,11 +5,11 @@ from typing import Any, Optional
 
 from mcp.server.mcpserver import MCPServer
 
-from samd_verifier.auditor import verify_quote_in_text
 from samd_verifier.config import settings
 from samd_verifier.deterministic import run_deterministic_checks
 from samd_verifier.ingestion import DossierIndex, load_dossier_from_directory
 from samd_verifier.regulatory_db import RegulatoryDB
+from samd_verifier.verification import verify_quote_in_text
 
 
 mcp = MCPServer("samd-mdr-verifier")
@@ -106,8 +106,7 @@ def search_dossier_pages(
     if not target.exists():
         return [{"error": f"Dossier directory not found: {target}"}]
     docs, _ = load_dossier_from_directory(target)
-    index = DossierIndex(docs)
-    try:
+    with DossierIndex(docs) as index:
         pages = index.search_pages(query=query, limit=min(limit, 10), max_per_file=2)
         return [
             {
@@ -117,8 +116,6 @@ def search_dossier_pages(
             }
             for p in pages
         ]
-    finally:
-        index.close()
 
 
 @mcp.tool()
@@ -131,15 +128,12 @@ def verify_dossier_quote(
     """Programmatically verify that a verbatim quote actually appears on the cited file and page."""
     target = Path(dossier_path) if dossier_path else settings.sample_dossier_dir
     docs, _ = load_dossier_from_directory(target)
-    index = DossierIndex(docs)
-    try:
+    with DossierIndex(docs) as index:
         page = index.get_page(source_file, page_number)
         if page is None:
             return {"verified": False, "match_ratio": 0.0, "error": f"{source_file} p.{page_number} not found"}
         ok, ratio = verify_quote_in_text(verbatim_quote, page.text)
         return {"verified": ok, "match_ratio": ratio, "source_file": source_file, "page_number": page_number}
-    finally:
-        index.close()
 
 
 def main() -> None:

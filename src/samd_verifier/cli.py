@@ -194,6 +194,11 @@ def run_audit(
     save_as_sample_cache: bool = typer.Option(
         False, help="Also save the resulting JSON report as the cached sample dossier report for instant UI demos."
     ),
+    check_cves: bool = typer.Option(
+        False,
+        "--check-cves",
+        help="Opt-in: query OSV.dev batch API for known vulnerabilities in pinned SOUP packages.",
+    ),
 ) -> None:
     """Run full Deterministic + Evidence-Anchored EU MDR SaMD Pre-Audit and export DOCX/XLSX."""
     dossier_name = name or dossier_dir.name.replace("_", " ").title()
@@ -219,6 +224,7 @@ def run_audit(
         raw_files=raw_map,
         dossier_source=str(dossier_dir),
         progress_cb=_progress,
+        check_cves=check_cves,
     )
 
     paths = save_report_artifacts(report, out_dir, stem=dossier_dir.name + "_eu_mdr_audit")
