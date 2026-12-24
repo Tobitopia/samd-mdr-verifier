@@ -53,26 +53,30 @@ def diff_audit_reports(old: AuditReport, new: AuditReport) -> dict[str, Any]:
             removed_reqs.append({"requirement_id": req_id, "title": old_r.title, "status": old_r.status})
 
     old_blockers = {
-        f.check_id: f for f in old.deterministic_findings if f.severity in _BLOCKER_SEVERITIES
+        (f.check_id, tuple(sorted(f.source_files))): f
+        for f in old.deterministic_findings
+        if f.severity in _BLOCKER_SEVERITIES
     }
     new_blockers = {
-        f.check_id: f for f in new.deterministic_findings if f.severity in _BLOCKER_SEVERITIES
+        (f.check_id, tuple(sorted(f.source_files))): f
+        for f in new.deterministic_findings
+        if f.severity in _BLOCKER_SEVERITIES
     }
 
     resolved_blockers = [
-        {"check_id": cid, "severity": f.severity, "title": f.title}
-        for cid, f in old_blockers.items()
-        if cid not in new_blockers
+        {"check_id": f.check_id, "severity": f.severity, "title": f.title}
+        for key, f in old_blockers.items()
+        if key not in new_blockers
     ]
     new_blocker_list = [
-        {"check_id": cid, "severity": f.severity, "title": f.title}
-        for cid, f in new_blockers.items()
-        if cid not in old_blockers
+        {"check_id": f.check_id, "severity": f.severity, "title": f.title}
+        for key, f in new_blockers.items()
+        if key not in old_blockers
     ]
     persisting_blockers = [
-        {"check_id": cid, "severity": f.severity, "title": f.title}
-        for cid, f in new_blockers.items()
-        if cid in old_blockers
+        {"check_id": f.check_id, "severity": f.severity, "title": f.title}
+        for key, f in new_blockers.items()
+        if key in old_blockers
     ]
 
     old_files = {d.filename for d in old.documents}

@@ -114,11 +114,16 @@ def test_web_upload_sanitizes_filenames_enforces_limits_and_matches_version() ->
     )
     assert res_big.status_code == 413
 
-    # Index HTML escapes single quotes and uses data-* attributes instead of inline string interpolation
+    # Index HTML links separate stylesheet/script, and app.js escapes single quotes via data-* attributes
     html = client.get("/").text
-    assert "&#39;" in html
-    assert "jumpToCitation(this.dataset.ref)" in html
-    assert "jumpToCitation('${esc(" not in html
+    assert "/static/styles.css" in html
+    assert "/static/app.js" in html
+    assert client.get("/static/styles.css").status_code == 200
+
+    app_js = client.get("/static/app.js").text
+    assert "&#39;" in app_js
+    assert "jumpToCitation(this.dataset.ref)" in app_js
+    assert "jumpToCitation('${esc(" not in app_js
 
     # Restore tidepool preset for any subsequent tests
     client.post("/api/preset/tidepool_loop")
